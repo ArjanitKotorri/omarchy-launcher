@@ -338,23 +338,28 @@ fun WindowSwitcherOverlay(
                         if (shizukuStatus == ShizukuStatus.READY) c.green.copy(alpha = 0.45f) else c.yellow.copy(alpha = 0.45f),
                     )
                     .clickable(onClick = onShizukuAction)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = if (shizukuStatus == ShizukuStatus.READY) {
-                        "Shizuku Engine: Silent OS Close Active"
+                        "Shizuku: Silent OS Close Active"
                     } else {
-                        "Shizuku Engine: Close in System Recents"
+                        "Shizuku: Silent OS Close"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (shizukuStatus == ShizukuStatus.READY) c.green else c.yellow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = if (shizukuStatus == ShizukuStatus.READY) "SYNC" else "${shizukuStatus.label.uppercase()} ›",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = if (shizukuStatus == ShizukuStatus.READY) c.green else c.yellow,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
 
