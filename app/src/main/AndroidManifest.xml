@@ -40,6 +40,8 @@
         <activity
             android:name=".OmarchyWebActivity"
             android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.omarchy.launcher.webapp"
             android:theme="@style/Theme.OmarchyLauncher" />
 
         <!-- Transparent floating overlay host: lets Menu, Widgets, Weather, Calendar, Notifications,

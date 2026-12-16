@@ -1,6 +1,7 @@
 package com.omarchy.launcher
 
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.omarchy.launcher.data.WorkspaceSessionManager
 import com.omarchy.launcher.theme.OmarchyPalette
 import com.omarchy.launcher.theme.OmarchyTheme
 import com.omarchy.launcher.theme.OmarchyThemeParser
@@ -64,6 +66,11 @@ import com.omarchy.launcher.theme.OmarchyThemeParser
  * jarring stock Chrome chrome, with Back, Reload, and Open-in-Browser actions.
  */
 class OmarchyWebActivity : ComponentActivity() {
+
+    private var activeUrl: String = "https://omarchy.org"
+    private var activeTitle: String = "Omarchy"
+    private var activeThemeSlug: String = "tokyo-night"
+    private var webViewInstance: WebView? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,6 +87,10 @@ class OmarchyWebActivity : ComponentActivity() {
         val initialUrl = intent.getStringExtra(EXTRA_URL) ?: "https://omarchy.org"
         val initialTitle = intent.getStringExtra(EXTRA_TITLE) ?: initialUrl
         val themeSlug = intent.getStringExtra(EXTRA_THEME_SLUG) ?: "tokyo-night"
+        activeUrl = initialUrl
+        activeTitle = initialTitle
+        activeThemeSlug = themeSlug
+        WorkspaceSessionManager.onWebAppOpened(activeUrl, activeTitle, activeThemeSlug)
         val palette = OmarchyThemeParser.loadAllBundledThemes(this)
             .find { it.slug == themeSlug }
             ?: OmarchyPalette.DefaultTokyoNight
@@ -116,7 +127,11 @@ class OmarchyWebActivity : ComponentActivity() {
                                 .size(20.dp)
                                 .clickable {
                                     val wv = webViewRef
-                                    if (wv != null && wv.canGoBack()) wv.goBack() else finish()
+                                    if (wv != null && wv.canGoBack()) {
+                                        wv.goBack()
+                                    } else {
+                                        closeAndFinish()
+                                    }
                                 },
                         )
 
@@ -165,7 +180,7 @@ class OmarchyWebActivity : ComponentActivity() {
                             tint = palette.red,
                             modifier = Modifier
                                 .size(20.dp)
-                                .clickable { finish() },
+                                .clickable { closeAndFinish() },
                         )
                     }
 
@@ -211,6 +226,7 @@ class OmarchyWebActivity : ComponentActivity() {
                                     }
                                     loadUrl(initialUrl)
                                     webViewRef = this
+                                    webViewInstance = this
                                 }
                             },
                             modifier = Modifier.fillMaxSize(),
@@ -221,14 +237,43 @@ class OmarchyWebActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val nextUrl = intent.getStringExtra(EXTRA_URL) ?: return
+        val nextTitle = intent.getStringExtra(EXTRA_TITLE) ?: nextUrl
+        val nextTheme = intent.getStringExtra(EXTRA_THEME_SLUG) ?: activeThemeSlug
+        val urlChanged = nextUrl != activeUrl
+        activeUrl = nextUrl
+        activeTitle = nextTitle
+        activeThemeSlug = nextTheme
+        WorkspaceSessionManager.onWebAppOpened(activeUrl, activeTitle, activeThemeSlug)
+        if (urlChanged) {
+            webViewInstance?.loadUrl(nextUrl)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemStatusBar()
+        WorkspaceSessionManager.onWebAppOpened(activeUrl, activeTitle, activeThemeSlug)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemStatusBar()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            WorkspaceSessionManager.closeWorkspace(WorkspaceSessionManager.webAppKey(activeUrl))
+        }
+        super.onDestroy()
+    }
+
+    private fun closeAndFinish() {
+        WorkspaceSessionManager.closeWorkspace(WorkspaceSessionManager.webAppKey(activeUrl))
+        finish()
     }
 
     private fun hideSystemStatusBar() {
@@ -246,12 +291,17 @@ class OmarchyWebActivity : ComponentActivity() {
         fun launch(context: Context, url: String, title: String, themeSlug: String) {
             val normalized = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
             val intent = Intent(context, OmarchyWebActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                 putExtra(EXTRA_URL, normalized)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_THEME_SLUG, themeSlug)
             }
-            context.startActivity(intent)
+            val fadeAnim = ActivityOptions.makeCustomAnimation(
+                context,
+                R.anim.omarchy_ws_fade_in,
+                R.anim.omarchy_ws_fade_out,
+            ).toBundle()
+            context.startActivity(intent, fadeAnim)
         }
     }
 }

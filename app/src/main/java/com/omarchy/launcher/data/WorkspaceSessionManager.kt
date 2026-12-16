@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import com.omarchy.launcher.MainActivity
+import com.omarchy.launcher.OmarchyWebActivity
 import com.omarchy.launcher.R
 import com.omarchy.launcher.gesture.OmarchyGestureService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,8 @@ data class DynamicAppWorkspace(
     val number: Int, // Starts at 2 (0=N/Feeds, 1=Home Desktop)
     val packageName: String,
     val label: String,
+    val webUrl: String? = null,
+    val themeSlug: String? = null,
 )
 
 /**
@@ -96,6 +99,32 @@ object WorkspaceSessionManager {
         _activeAppPackage.value = packageName
     }
 
+    fun webAppKey(url: String): String = "webapp:$url"
+
+    fun onWebAppOpened(
+        url: String,
+        title: String,
+        themeSlug: String,
+    ) {
+        val key = webAppKey(url)
+        recentlyClosedAt.remove(key)
+        val current = _openWorkspaces.value
+        val existing = current.find { it.packageName == key }
+        if (existing == null) {
+            val nextList = (current + DynamicAppWorkspace(
+                number = 2 + current.size,
+                packageName = key,
+                label = title.ifBlank { url.removePrefix("https://").removePrefix("http://") },
+                webUrl = url,
+                themeSlug = themeSlug,
+            )).takeLast(6)
+                .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+            _openWorkspaces.value = nextList
+        }
+        _activeAppPackage.value = key
+        OmarchyGestureService.notifyAppLaunched()
+    }
+
     fun onReturnedHome() {
         _activeAppPackage.value = null
     }
@@ -153,7 +182,18 @@ object WorkspaceSessionManager {
         }
 
         val target = _openWorkspaces.value.find { it.number == number } ?: return
-        launchPackage(context, target.packageName)
+        if (target.webUrl != null) {
+            OmarchyWebActivity.launch(
+                context = context,
+                url = target.webUrl,
+                title = target.label,
+                themeSlug = target.themeSlug ?: "tokyo-night",
+            )
+            _activeAppPackage.value = target.packageName
+            OmarchyGestureService.notifyAppLaunched()
+        } else {
+            launchPackage(context, target.packageName)
+        }
     }
 
     /** Cycles horizontally across `[0 (N), 1 (Home), 2, 3, 4...]` when swiping left/right or tapping ‹ / ›! */
