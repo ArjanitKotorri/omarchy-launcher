@@ -142,12 +142,12 @@ class OmarchyGestureService : AccessibilityService() {
             }
         }
 
-        // 1. Truly empty Recents ("No recent items" / "No recently used" OR overview_panel has 0 children)
+        // 1. Truly empty Recents ("No recent items" / "No recently used")
         val isRecentsEmpty = texts.any {
             it.contains("no recent") ||
                 it.contains("no recently used") ||
                 it.contains("no apps open")
-        } || (foundOverviewPanel && totalOverviewChildren == 0)
+        }
 
         if (isRecentsEmpty) {
             seenPackagesInRecents.clear()
@@ -158,7 +158,7 @@ class OmarchyGestureService : AccessibilityService() {
         val openWorkspaces = WorkspaceSessionManager.openWorkspaces.value
         if (openWorkspaces.isEmpty()) return
 
-        // 2. Immediately close any specific card actively swiped UP off the top of the screen
+        // 2. Immediately close ONLY the specific card actively swiped UP off the top of the screen
         if (swipedUpCardLabels.isNotEmpty()) {
             for (ws in openWorkspaces) {
                 val lbl = ws.label.lowercase(Locale.getDefault())
@@ -167,20 +167,6 @@ class OmarchyGestureService : AccessibilityService() {
                     card == lbl || card.contains(lbl) || (pkgTail.length >= 4 && card.contains(pkgTail))
                 }
                 if (wasSwipedUp) {
-                    WorkspaceSessionManager.closeWorkspace(ws.packageName)
-                }
-            }
-        }
-
-        // 3. Also prune any workspace genuinely absent from overview_panel's full child list
-        if (foundOverviewPanel && allOverviewCardLabels.isNotEmpty()) {
-            for (ws in WorkspaceSessionManager.openWorkspaces.value) {
-                val lbl = ws.label.lowercase(Locale.getDefault())
-                val pkgTail = ws.packageName.substringAfterLast('.').lowercase(Locale.getDefault())
-                val stillOpenInRecents = allOverviewCardLabels.any { card ->
-                    card == lbl || card.contains(lbl) || (pkgTail.length >= 4 && card.contains(pkgTail))
-                }
-                if (!stillOpenInRecents) {
                     WorkspaceSessionManager.closeWorkspace(ws.packageName)
                 }
             }
@@ -296,8 +282,12 @@ class OmarchyGestureService : AccessibilityService() {
                 }
             }
 
-            // 2. "Clear all" / "No recent items" -> clear all open workspaces immediately!
-            if (eventText.contains("clear all") ||
+            // 2. "Clear all" (ONLY when actually clicked/announced!) or "No recent items" -> clear all
+            val clickedClearAll = eventText.contains("clear all") && (
+                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                    event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT
+                )
+            if (clickedClearAll ||
                 eventText.contains("no recent") ||
                 eventText.contains("no recently used")
             ) {
