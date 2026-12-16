@@ -1,0 +1,188 @@
+package com.omarchy.launcher.data
+
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.compose.runtime.Immutable
+import com.omarchy.launcher.MainActivity
+import com.omarchy.launcher.R
+import com.omarchy.launcher.gesture.OmarchyGestureService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+@Immutable
+data class DynamicAppWorkspace(
+    val number: Int, // Starts at 2 (0=N/Feeds, 1=Home Desktop)
+    val packageName: String,
+    val label: String,
+)
+
+/**
+ * Hyprland-style Dynamic App Workspaces manager.
+ *
+ * Every app you open gets its own numbered workspace (`3`, `4`, `5`...) shown live on both
+ * the Home Waybar and the Persistent Waybar inside apps.
+ * - Tap any workspace number (or swipe left/right on the Waybar) to jump straight to that app or Home.
+ * - Long-press a workspace number (or close it from the switcher) to remove it from the Waybar.
+ */
+object WorkspaceSessionManager {
+
+    private val _openWorkspaces = MutableStateFlow<List<DynamicAppWorkspace>>(emptyList())
+    val openWorkspaces: StateFlow<List<DynamicAppWorkspace>> = _openWorkspaces.asStateFlow()
+
+    private val _activeAppPackage = MutableStateFlow<String?>(null)
+    val activeAppPackage: StateFlow<String?> = _activeAppPackage.asStateFlow()
+
+    @Volatile
+    private var activeHomePage: Int = 1
+
+    // Prevents dying-window accessibility events right after dismissing an app in Recents
+    // from accidentally re-adding the just-closed app back onto the Waybar!
+    private val recentlyClosedAt = mutableMapOf<String, Long>()
+    private const val REOPEN_COOLDOWN_MS = 1800L
+
+    fun setActiveHomePage(page: Int) {
+        activeHomePage = page.coerceIn(0, 1)
+    }
+
+    fun onAppOpened(
+        context: Context,
+        packageName: String,
+        labelHint: String? = null,
+        explicitLaunch: Boolean = false,
+    ) {
+        if (packageName == context.packageName ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.android.launcher3" ||
+            packageName == "com.google.android.apps.nexuslauncher" ||
+            packageName == "com.miui.home" ||
+            packageName == "com.mi.android.globallauncher" ||
+            packageName.contains("inputmethod") ||
+            packageName.contains("keyboard")
+        ) {
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (!explicitLaunch) {
+            val closedTs = recentlyClosedAt[packageName]
+            if (closedTs != null && (now - closedTs) < REOPEN_COOLDOWN_MS) {
+                return
+            }
+        } else {
+            recentlyClosedAt.remove(packageName)
+        }
+
+        val current = _openWorkspaces.value
+        val existing = current.find { it.packageName == packageName }
+        if (existing == null) {
+            val resolvedLabel = labelHint ?: runCatching {
+                val pm = context.packageManager
+                val ai = pm.getApplicationInfo(packageName, 0)
+                pm.getApplicationLabel(ai).toString()
+            }.getOrDefault(packageName.substringAfterLast('.'))
+
+            val nextList = (current + DynamicAppWorkspace(
+                number = 2 + current.size,
+                packageName = packageName,
+                label = resolvedLabel,
+            )).takeLast(6) // Keep Waybar clean (up to 6 active app workspaces)
+                .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+
+            _openWorkspaces.value = nextList
+        }
+        _activeAppPackage.value = packageName
+    }
+
+    fun onReturnedHome() {
+        _activeAppPackage.value = null
+    }
+
+    fun closeWorkspace(packageName: String) {
+        recentlyClosedAt[packageName] = SystemClock.elapsedRealtime()
+        val next = _openWorkspaces.value
+            .filterNot { it.packageName == packageName }
+            .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+        _openWorkspaces.value = next
+        if (_activeAppPackage.value == packageName) {
+            _activeAppPackage.value = null
+        }
+        OmarchyGestureService.invalidateWaybar()
+    }
+
+    fun clearAllWorkspaces() {
+        val now = SystemClock.elapsedRealtime()
+        _openWorkspaces.value.forEach { recentlyClosedAt[it.packageName] = now }
+        if (_openWorkspaces.value.isNotEmpty()) {
+            _openWorkspaces.value = emptyList()
+        }
+        _activeAppPackage.value = null
+        OmarchyGestureService.invalidateWaybar()
+    }
+
+    fun getActiveWorkspaceNumber(): Int {
+        val pkg = _activeAppPackage.value ?: return activeHomePage
+        return _openWorkspaces.value.find { it.packageName == pkg }?.number ?: activeHomePage
+    }
+
+    fun switchToWorkspaceNumber(context: Context, number: Int) {
+        val currentNum = getActiveWorkspaceNumber()
+        if (number == currentNum) return
+
+        if (number <= 1) {
+            val clamped = number.coerceIn(0, 1)
+            activeHomePage = clamped
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, clamped)
+            }
+            if (currentNum <= 1) {
+                // Already on Home -> let Compose HorizontalPager animate smoothly without Activity flash
+                context.startActivity(intent)
+            } else {
+                val fadeAnim = ActivityOptions.makeCustomAnimation(
+                    context,
+                    R.anim.omarchy_ws_fade_in,
+                    R.anim.omarchy_ws_fade_out,
+                ).toBundle()
+                context.startActivity(intent, fadeAnim)
+            }
+            return
+        }
+
+        val target = _openWorkspaces.value.find { it.number == number } ?: return
+        launchPackage(context, target.packageName)
+    }
+
+    /** Cycles horizontally across `[0 (N), 1 (Home), 2, 3, 4...]` when swiping left/right or tapping ‹ / ›! */
+    fun cycleWorkspace(context: Context, delta: Int) {
+        val ring = listOf(0, 1) + _openWorkspaces.value.map { it.number }
+        val currentNum = getActiveWorkspaceNumber()
+        val idx = ring.indexOf(currentNum).takeIf { it >= 0 } ?: 1
+        val nextIdx = (idx + delta).coerceIn(0, ring.lastIndex)
+        if (nextIdx == idx) return
+        val targetNum = ring[nextIdx]
+        switchToWorkspaceNumber(context, targetNum)
+    }
+
+    fun launchPackage(context: Context, packageName: String) {
+        runCatching {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent != null) {
+                launchIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                )
+                val fadeAnim = ActivityOptions.makeCustomAnimation(
+                    context,
+                    R.anim.omarchy_ws_fade_in,
+                    R.anim.omarchy_ws_fade_out,
+                ).toBundle()
+                context.startActivity(launchIntent, fadeAnim)
+                _activeAppPackage.value = packageName
+                OmarchyGestureService.notifyAppLaunched()
+            }
+        }
+    }
+}

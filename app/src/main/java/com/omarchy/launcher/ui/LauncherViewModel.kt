@@ -1,0 +1,886 @@
+package com.omarchy.launcher.ui
+
+import android.app.ActivityManager
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
+import android.provider.AlarmClock
+import android.provider.Settings
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.omarchy.launcher.OmarchyWebActivity
+import com.omarchy.launcher.data.AppInfo
+import com.omarchy.launcher.data.AppRepository
+import com.omarchy.launcher.data.CityWeather
+import com.omarchy.launcher.data.CommandEngine
+import com.omarchy.launcher.data.DynamicAppWorkspace
+import com.omarchy.launcher.data.FeedPost
+import com.omarchy.launcher.data.FeedRepository
+import com.omarchy.launcher.data.LauncherPreferences
+import com.omarchy.launcher.data.PreferencesStore
+import com.omarchy.launcher.data.ReminderItem
+import com.omarchy.launcher.data.WalkerResult
+import com.omarchy.launcher.data.WeatherCity
+import com.omarchy.launcher.data.WeatherRepository
+import com.omarchy.launcher.data.WebAppItem
+import com.omarchy.launcher.data.WorkspaceSessionManager
+import com.omarchy.launcher.gesture.OmarchyGestureService
+import com.omarchy.launcher.notifications.NowPlayingState
+import com.omarchy.launcher.notifications.OmarchyNotification
+import com.omarchy.launcher.notifications.OmarchyNotificationService
+import com.omarchy.launcher.theme.OmarchyPalette
+import com.omarchy.launcher.theme.OmarchyThemeParser
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class LauncherUiState(
+    val themes: List<OmarchyPalette> = listOf(OmarchyPalette.DefaultTokyoNight),
+    val activePalette: OmarchyPalette = OmarchyPalette.DefaultTokyoNight,
+    val apps: List<AppInfo> = emptyList(),
+    val preferences: LauncherPreferences = LauncherPreferences(),
+    val activeWorkspace: Int = 1,
+    val isWalkerOpen: Boolean = false,
+    val isMenuOpen: Boolean = false,
+    val isWidgetsOpen: Boolean = false,
+    val isCalendarOpen: Boolean = false,
+    val isDockEditorOpen: Boolean = false,
+    val isSwitcherOpen: Boolean = false,
+    val isWeatherOpen: Boolean = false,
+    val isNotificationsOpen: Boolean = false,
+    val recentApps: List<AppInfo> = emptyList(),
+    val hasUsageStatsPermission: Boolean = false,
+    val weatherList: List<CityWeather> = emptyList(),
+    val isLoadingWeather: Boolean = false,
+    val weatherSearchResults: List<WeatherCity> = emptyList(),
+    val notifications: List<OmarchyNotification> = emptyList(),
+    val isNotificationServiceConnected: Boolean = false,
+    val nowPlaying: NowPlayingState? = null,
+    val dynamicWorkspaces: List<DynamicAppWorkspace> = emptyList(),
+    val searchQuery: String = "",
+    val walkerResults: List<WalkerResult> = emptyList(),
+    val timeText: String = "--:--",
+    val dayShort: String = "Wed",
+    val dateText: String = "",
+    val batteryPercent: Int = 100,
+    val isCharging: Boolean = false,
+    val ramUsedPercent: Int = 0,
+    val storageUsedPercent: Int = 0,
+    val isGestureServiceActive: Boolean = false,
+    val feedPosts: List<FeedPost> = emptyList(),
+    val isLoadingFeeds: Boolean = false,
+    val feedError: String? = null,
+    val statusToast: String? = null,
+) {
+    /** Ordered apps shown in the customizable scrollable bottom Dock. */
+    val effectiveDockApps: List<AppInfo>
+        get() {
+            val byPkg = apps.associateBy { it.packageName }
+            return if (preferences.hasCustomizedDock) {
+                preferences.dockPackages.mapNotNull { byPkg[it] }
+            } else {
+                apps.filterNot { it.packageName in preferences.hiddenPackages }.take(8)
+            }
+        }
+
+    val activeCityWeather: CityWeather?
+        get() = weatherList.find { it.city.id == preferences.activeWeatherCityId }
+            ?: weatherList.firstOrNull()
+}
+
+class LauncherViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val appContext = application.applicationContext
+    private val appRepository = AppRepository(appContext)
+    private val feedRepository = FeedRepository(appContext)
+    private val weatherRepository = WeatherRepository()
+    private val preferencesStore = PreferencesStore(appContext)
+
+    private val _uiState = MutableStateFlow(LauncherUiState())
+    val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+
+    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val dayShortFormat = SimpleDateFormat("EEE", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("EEEE, MMMM dd", Locale.getDefault())
+
+    private var lastLoadedFeedUrls: List<String> = emptyList()
+    private var lastLoadedWeatherCityIds: List<String> = emptyList()
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshApps()
+        }
+    }
+
+    init {
+        val bundledThemes = OmarchyThemeParser.loadAllBundledThemes(appContext)
+        _uiState.update { it.copy(themes = bundledThemes, activePalette = bundledThemes.first()) }
+
+        observePreferences()
+        observeNotificationsAndMedia()
+        refreshApps()
+        startClockAndSystemTicker()
+        registerPackageWatcher()
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            preferencesStore.preferencesFlow.collect { prefs ->
+                _uiState.update { state ->
+                    val palette = state.themes.find { it.slug == prefs.themeSlug }
+                        ?: state.themes.firstOrNull()
+                        ?: OmarchyPalette.DefaultTokyoNight
+                    OmarchyGestureService.updateAppBorderStyle(
+                        accentColorArgb = palette.accent.toArgb(),
+                        gapColorArgb = palette.darkerBackground.toArgb(),
+                        barBgArgb = palette.background.toArgb(),
+                        fgColorArgb = palette.brightForeground.toArgb(),
+                        yellowColorArgb = palette.yellow.toArgb(),
+                        greenColorArgb = palette.green.toArgb(),
+                        redColorArgb = palette.red.toArgb(),
+                        cyanColorArgb = palette.cyan.toArgb(),
+                        enabled = prefs.appWindowBorderEnabled,
+                        waybarTransparent = prefs.waybarTransparent,
+                    )
+                    val updatedResults = CommandEngine.search(
+                        rawQuery = state.searchQuery,
+                        apps = state.apps,
+                        webApps = prefs.webApps,
+                        hiddenPackages = prefs.hiddenPackages,
+                        themes = state.themes,
+                    )
+                    state.copy(
+                        preferences = prefs,
+                        activePalette = palette,
+                        walkerResults = updatedResults,
+                    )
+                }
+
+                val urls = prefs.feedSources.map { it.url }
+                if (urls != lastLoadedFeedUrls) {
+                    lastLoadedFeedUrls = urls
+                    refreshFeeds()
+                }
+
+                val cityIds = prefs.weatherCities.map { it.id }
+                if (cityIds != lastLoadedWeatherCityIds) {
+                    lastLoadedWeatherCityIds = cityIds
+                    refreshWeather()
+                }
+            }
+        }
+    }
+
+    private fun observeNotificationsAndMedia() {
+        viewModelScope.launch {
+            OmarchyNotificationService.notifications.collect { list ->
+                OmarchyGestureService.updateUnreadCount(list.size)
+                _uiState.update { it.copy(notifications = list) }
+            }
+        }
+        viewModelScope.launch {
+            OmarchyNotificationService.isConnected.collect { connected ->
+                _uiState.update { it.copy(isNotificationServiceConnected = connected) }
+            }
+        }
+        viewModelScope.launch {
+            OmarchyNotificationService.nowPlaying.collect { media ->
+                _uiState.update { it.copy(nowPlaying = media) }
+            }
+        }
+        viewModelScope.launch {
+            WorkspaceSessionManager.openWorkspaces.collect { list ->
+                _uiState.update { it.copy(dynamicWorkspaces = list) }
+            }
+        }
+        viewModelScope.launch {
+            WeatherRepository.cachedWeather.collect { list ->
+                if (list.isNotEmpty()) {
+                    _uiState.update { state ->
+                        val updated = state.copy(weatherList = list, isLoadingWeather = false)
+                        updated.activeCityWeather?.let { cw ->
+                            OmarchyGestureService.updateWeatherLabel("${cw.tempC}°")
+                        }
+                        updated
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startClockAndSystemTicker() {
+        viewModelScope.launch {
+            while (true) {
+                val now = Date()
+                val batteryIntent = appContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+                val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+
+                val ramPct = readRamPercent()
+                val storagePct = readStoragePercent()
+
+                _uiState.update {
+                    it.copy(
+                        timeText = timeFormat.format(now),
+                        dayShort = dayShortFormat.format(now),
+                        dateText = dateFormat.format(now).uppercase(Locale.getDefault()),
+                        batteryPercent = pct,
+                        isCharging = charging,
+                        ramUsedPercent = ramPct,
+                        storageUsedPercent = storagePct,
+                        isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+                    )
+                }
+                delay(5_000L)
+            }
+        }
+    }
+
+    private fun readRamPercent(): Int {
+        return runCatching {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            if (memInfo.totalMem > 0) {
+                (((memInfo.totalMem - memInfo.availMem) * 100) / memInfo.totalMem).toInt()
+            } else 0
+        }.getOrDefault(0)
+    }
+
+    private fun readStoragePercent(): Int {
+        return runCatching {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            val total = stat.totalBytes
+            val free = stat.availableBytes
+            if (total > 0) (((total - free) * 100) / total).toInt() else 0
+        }.getOrDefault(0)
+    }
+
+    private fun registerPackageWatcher() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        runCatching { appContext.registerReceiver(packageReceiver, filter) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { appContext.unregisterReceiver(packageReceiver) }
+    }
+
+    fun refreshApps() {
+        viewModelScope.launch {
+            val loaded = appRepository.loadInstalledApps()
+            _uiState.update { state ->
+                state.copy(
+                    apps = loaded,
+                    walkerResults = CommandEngine.search(
+                        rawQuery = state.searchQuery,
+                        apps = loaded,
+                        hiddenPackages = state.preferences.hiddenPackages,
+                        themes = state.themes,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun refreshFeeds() {
+        val sources = _uiState.value.preferences.feedSources
+        if (sources.isEmpty()) {
+            _uiState.update { it.copy(feedPosts = emptyList(), isLoadingFeeds = false, feedError = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingFeeds = true, feedError = null) }
+            val posts = feedRepository.fetchAllFeeds(sources)
+            _uiState.update {
+                it.copy(
+                    feedPosts = posts,
+                    isLoadingFeeds = false,
+                    feedError = if (posts.isEmpty()) "Could not load posts (check internet or feed URL)" else null,
+                )
+            }
+        }
+    }
+
+    fun addFeedByUrl(rawUrl: String) {
+        if (rawUrl.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingFeeds = true, feedError = null) }
+            val resolved = feedRepository.resolveFeedSource(rawUrl)
+            resolved.onSuccess { source ->
+                preferencesStore.addFeedSource(source)
+                showToast("feed added -> ${source.name}")
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingFeeds = false,
+                        feedError = err.message ?: "Could not find RSS/Atom feed",
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeFeedSource(id: String) {
+        viewModelScope.launch {
+            preferencesStore.removeFeedSource(id)
+            showToast("feed removed")
+        }
+    }
+
+    fun openFeedPost(url: String) {
+        OmarchyWebActivity.launch(
+            context = appContext,
+            url = url,
+            title = "Feed",
+            themeSlug = _uiState.value.activePalette.slug,
+        )
+    }
+
+    fun launchWebApp(item: WebAppItem) {
+        closeOverlays()
+        OmarchyWebActivity.launch(
+            context = appContext,
+            url = item.url,
+            title = item.name,
+            themeSlug = _uiState.value.activePalette.slug,
+        )
+    }
+
+    fun addWebApp(name: String, rawUrl: String) {
+        val cleanName = name.trim()
+        val cleanUrl = rawUrl.trim()
+        if (cleanName.isEmpty() || cleanUrl.isEmpty()) return
+        val normalizedUrl = if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+            cleanUrl
+        } else {
+            "https://$cleanUrl"
+        }
+        viewModelScope.launch {
+            preferencesStore.addWebApp(
+                WebAppItem(
+                    id = System.currentTimeMillis().toString(),
+                    name = cleanName,
+                    url = normalizedUrl,
+                ),
+            )
+            showToast("web app -> $cleanName")
+        }
+    }
+
+    fun removeWebApp(id: String) {
+        viewModelScope.launch {
+            preferencesStore.removeWebApp(id)
+            showToast("web app removed")
+        }
+    }
+
+    fun refreshGestureServiceStatus() {
+        _uiState.update { it.copy(isGestureServiceActive = OmarchyGestureService.isServiceRunning) }
+    }
+
+    fun setWorkspace(index: Int) {
+        val maxIdx = 1 + _uiState.value.dynamicWorkspaces.size
+        _uiState.update { it.copy(activeWorkspace = index.coerceIn(0, maxIdx)) }
+    }
+
+    fun openWalker(initialQuery: String = "") {
+        _uiState.update { state ->
+            state.copy(
+                isWalkerOpen = true,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                searchQuery = initialQuery,
+                walkerResults = CommandEngine.search(
+                    rawQuery = initialQuery,
+                    apps = state.apps,
+                    webApps = state.preferences.webApps,
+                    hiddenPackages = state.preferences.hiddenPackages,
+                    themes = state.themes,
+                ),
+            )
+        }
+    }
+
+    fun openMenu() {
+        _uiState.update {
+            it.copy(
+                isMenuOpen = true,
+                isWalkerOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+            )
+        }
+    }
+
+    fun toggleWidgets() {
+        _uiState.update {
+            it.copy(
+                isWidgetsOpen = !it.isWidgetsOpen,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isCalendarOpen = false,
+            )
+        }
+    }
+
+    fun toggleCalendar() {
+        _uiState.update {
+            it.copy(
+                isCalendarOpen = !it.isCalendarOpen,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+            )
+        }
+    }
+
+    fun openDockEditor() {
+        _uiState.update {
+            it.copy(
+                isDockEditorOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+            )
+        }
+    }
+
+    fun toggleAppWindowBorder() {
+        viewModelScope.launch {
+            val next = !_uiState.value.preferences.appWindowBorderEnabled
+            preferencesStore.setAppWindowBorder(next)
+            showToast(if (next) "app border -> on" else "app border -> off")
+        }
+    }
+
+    fun openSwitcher() {
+        val hasPerm = appRepository.hasUsageStatsPermission()
+        _uiState.update {
+            it.copy(
+                isSwitcherOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                hasUsageStatsPermission = hasPerm,
+            )
+        }
+        viewModelScope.launch {
+            val recents = appRepository.loadRecentApps(_uiState.value.apps)
+            _uiState.update {
+                it.copy(
+                    recentApps = recents,
+                    hasUsageStatsPermission = appRepository.hasUsageStatsPermission(),
+                )
+            }
+        }
+    }
+
+    fun openUsageAccessSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+    }
+
+    fun openSystemRecents() {
+        closeOverlays()
+        OmarchyGestureService.openSystemRecents()
+    }
+
+    fun openWeather() {
+        _uiState.update {
+            it.copy(
+                isWeatherOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isNotificationsOpen = false,
+                weatherSearchResults = emptyList(),
+            )
+        }
+        if (_uiState.value.weatherList.isEmpty()) refreshWeather()
+    }
+
+    fun refreshWeather() {
+        val cities = _uiState.value.preferences.weatherCities
+        if (cities.isEmpty()) {
+            _uiState.update { it.copy(weatherList = emptyList(), isLoadingWeather = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingWeather = true) }
+            val result = weatherRepository.fetchAllCities(cities)
+            _uiState.update { state ->
+                val updated = state.copy(weatherList = result, isLoadingWeather = false)
+                updated.activeCityWeather?.let { cw ->
+                    OmarchyGestureService.updateWeatherLabel("${cw.tempC}°")
+                }
+                updated
+            }
+        }
+    }
+
+    fun searchWeatherCities(query: String) {
+        viewModelScope.launch {
+            val matches = weatherRepository.searchCities(query)
+            _uiState.update { it.copy(weatherSearchResults = matches) }
+        }
+    }
+
+    fun addWeatherCity(city: WeatherCity) {
+        viewModelScope.launch {
+            preferencesStore.addWeatherCity(city)
+            _uiState.update { it.copy(weatherSearchResults = emptyList()) }
+            showToast("weather -> ${city.name}")
+        }
+    }
+
+    fun removeWeatherCity(id: String) {
+        viewModelScope.launch {
+            preferencesStore.removeWeatherCity(id)
+        }
+    }
+
+    fun selectActiveWeatherCity(id: String) {
+        viewModelScope.launch {
+            preferencesStore.setActiveWeatherCity(id)
+            val match = _uiState.value.weatherList.find { it.city.id == id }
+            if (match != null) {
+                OmarchyGestureService.updateWeatherLabel("${match.tempC}°")
+            }
+            showToast("waybar weather updated")
+        }
+    }
+
+    fun toggleWaybarTransparent() {
+        viewModelScope.launch {
+            val next = !_uiState.value.preferences.waybarTransparent
+            preferencesStore.setWaybarTransparent(next)
+            showToast(if (next) "waybar -> transparent" else "waybar -> solid")
+        }
+    }
+
+    fun switchToDynamicWorkspace(number: Int) {
+        WorkspaceSessionManager.switchToWorkspaceNumber(appContext, number)
+    }
+
+    fun closeDynamicWorkspace(packageName: String) {
+        WorkspaceSessionManager.closeWorkspace(packageName)
+        showToast("workspace closed")
+    }
+
+    fun openNotifications() {
+        _uiState.update {
+            it.copy(
+                isNotificationsOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+            )
+        }
+    }
+
+    fun openNotificationAccessSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+
+    fun openNotification(item: OmarchyNotification) {
+        closeOverlays()
+        OmarchyNotificationService.open(item)
+    }
+
+    fun dismissNotification(key: String) {
+        OmarchyNotificationService.dismiss(key)
+    }
+
+    fun clearAllNotifications() {
+        OmarchyNotificationService.clearAll()
+        showToast("notifications cleared")
+    }
+
+    fun mediaPlayPause() = OmarchyNotificationService.mediaPlayPause()
+    fun mediaNext() = OmarchyNotificationService.mediaNext()
+    fun mediaPrev() = OmarchyNotificationService.mediaPrev()
+
+    fun closeOverlays() {
+        _uiState.update {
+            it.copy(
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+                weatherSearchResults = emptyList(),
+                searchQuery = "",
+            )
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { state ->
+            state.copy(
+                searchQuery = query,
+                walkerResults = CommandEngine.search(
+                    rawQuery = query,
+                    apps = state.apps,
+                    webApps = state.preferences.webApps,
+                    hiddenPackages = state.preferences.hiddenPackages,
+                    themes = state.themes,
+                ),
+            )
+        }
+    }
+
+    fun setTheme(slug: String) {
+        viewModelScope.launch {
+            preferencesStore.setTheme(slug)
+            showToast("theme -> $slug")
+        }
+    }
+
+    fun nextBackground() {
+        viewModelScope.launch {
+            preferencesStore.nextBackground()
+            showToast("background -> next")
+        }
+    }
+
+    fun cycleWallpaperFitMode() {
+        viewModelScope.launch {
+            val next = preferencesStore.cycleWallpaperFitMode()
+            showToast("wallpaper -> ${next.label}")
+        }
+    }
+
+    /**
+     * Pulls down Android's Notification Shade effortlessly from a home-screen swipe-down gesture.
+     * Uses OmarchyGestureService (Accessibility) first, with a StatusBarManager reflection fallback.
+     */
+    fun expandNotificationShade() {
+        if (OmarchyGestureService.openNotifications()) return
+        val reflected = runCatching {
+            val service = appContext.getSystemService("statusbar") ?: return@runCatching false
+            val statusBarManager = Class.forName("android.app.StatusBarManager")
+            val expand = statusBarManager.getMethod("expandNotificationsPanel")
+            expand.invoke(service)
+            true
+        }.getOrDefault(false)
+
+        if (!reflected) {
+            showToast("enable Omarchy Edge Gestures for shade swipe")
+        }
+    }
+
+    fun toggleSystemNavBar() {
+        viewModelScope.launch {
+            val next = !_uiState.value.preferences.showSystemNavBar
+            preferencesStore.setShowSystemNavBar(next)
+            showToast(if (next) "nav bar -> visible" else "nav bar -> hidden")
+        }
+    }
+
+    fun togglePin(packageName: String) {
+        val currentEffective = _uiState.value.effectiveDockApps.map { it.packageName }
+        viewModelScope.launch {
+            preferencesStore.toggleDockApp(packageName, currentEffective)
+            showToast("updated dock apps")
+        }
+    }
+
+    fun removeFromDock(packageName: String) {
+        val currentEffective = _uiState.value.effectiveDockApps.map { it.packageName }
+        viewModelScope.launch {
+            preferencesStore.removeDockApp(packageName, currentEffective)
+            showToast("removed from dock")
+        }
+    }
+
+    fun moveDockApp(packageName: String, delta: Int) {
+        val currentEffective = _uiState.value.effectiveDockApps.map { it.packageName }
+        viewModelScope.launch {
+            preferencesStore.moveDockApp(packageName, delta, currentEffective)
+        }
+    }
+
+    fun updateScratchpad(text: String) {
+        _uiState.update { it.copy(preferences = it.preferences.copy(scratchpadNote = text)) }
+        viewModelScope.launch {
+            preferencesStore.setScratchpadNote(text)
+        }
+    }
+
+    fun launchApp(app: AppInfo) {
+        closeOverlays()
+        if (appRepository.launchApp(app)) {
+            WorkspaceSessionManager.onAppOpened(appContext, app.packageName, app.label, explicitLaunch = true)
+            OmarchyGestureService.notifyAppLaunched()
+        }
+    }
+
+    fun openAppInfo(packageName: String) {
+        closeOverlays()
+        appRepository.openAppInfo(packageName)
+    }
+
+    fun openAccessibilitySettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    }
+
+    fun openDefaultHomeSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_HOME_SETTINGS)
+    }
+
+    fun openWifiSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_WIFI_SETTINGS)
+    }
+
+    fun openBluetoothSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    fun openDisplaySettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_DISPLAY_SETTINGS)
+    }
+
+    fun openSoundSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_SOUND_SETTINGS)
+    }
+
+    fun openBatterySettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+    }
+
+    fun openAlarms() {
+        closeOverlays()
+        appRepository.openSystemSettings(AlarmClock.ACTION_SHOW_ALARMS)
+    }
+
+    fun openTimers() {
+        closeOverlays()
+        appRepository.openSystemSettings(AlarmClock.ACTION_SHOW_TIMERS)
+    }
+
+    fun openAndroidSettings() {
+        closeOverlays()
+        appRepository.openSystemSettings(Settings.ACTION_SETTINGS)
+    }
+
+    fun addReminder(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val item = ReminderItem(
+                id = System.currentTimeMillis().toString(),
+                text = clean,
+                createdAtLabel = timeFormat.format(Date()),
+            )
+            preferencesStore.addReminder(item)
+            showToast("reminder saved")
+        }
+    }
+
+    fun removeReminder(id: String) {
+        viewModelScope.launch {
+            preferencesStore.removeReminder(id)
+        }
+    }
+
+    fun executeWalkerResult(result: WalkerResult) {
+        when (result) {
+            is WalkerResult.AppMatch -> launchApp(result.app)
+            is WalkerResult.WebAppMatch -> launchWebApp(result.webApp)
+            is WalkerResult.WebSearchResult -> {
+                if (result.query.isNotBlank() && !result.query.startsWith("Type to")) {
+                    closeOverlays()
+                    appRepository.openWebSearch(result.query)
+                }
+            }
+            is WalkerResult.CalcResult -> {
+                showToast("= ${result.value}")
+            }
+            is WalkerResult.CommandMatch -> {
+                val cmd = result.commandText
+                when {
+                    cmd == "windows" -> openSwitcher()
+                    cmd == "bg" -> {
+                        closeOverlays()
+                        nextBackground()
+                    }
+                    cmd == "nav" -> {
+                        closeOverlays()
+                        toggleSystemNavBar()
+                    }
+                    cmd == "menu" -> openMenu()
+                    cmd == "gestures" -> openAccessibilitySettings()
+                    cmd == "default" -> openDefaultHomeSettings()
+                    cmd == "wifi" -> openWifiSettings()
+                    cmd == "bt" -> openBluetoothSettings()
+                    cmd == "settings" -> openAndroidSettings()
+                    cmd.startsWith("theme:") -> {
+                        val slug = cmd.removePrefix("theme:")
+                        closeOverlays()
+                        setTheme(slug)
+                    }
+                    cmd.startsWith("remind:") -> {
+                        val note = cmd.removePrefix("remind:").trim()
+                        if (note.isNotEmpty()) {
+                            closeOverlays()
+                            addReminder(note)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showToast(message: String) {
+        _uiState.update { it.copy(statusToast = message) }
+        viewModelScope.launch {
+            delay(2_200L)
+            _uiState.update { if (it.statusToast == message) it.copy(statusToast = null) else it }
+        }
+    }
+}

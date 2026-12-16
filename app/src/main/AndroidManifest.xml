@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Required on Android 11+ to list all installed launchable apps -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Used solely to fetch user-configured RSS/Atom feeds in Workspace N -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Syncs the active Omarchy wallpaper to Android's System & Lock Screen wallpaper -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Lets Omarchy's Super+Tab Window Switcher list recently used apps -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- Optional: lets the launcher show notification reminders -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_omarchy_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OmarchyLauncher">
+
+        <activity
+            android:name=".MainActivity"
+            android:clearTaskOnLaunch="true"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".OmarchyWebActivity"
+            android:exported="false"
+            android:theme="@style/Theme.OmarchyLauncher" />
+
+        <!-- Transparent floating overlay host: lets Menu, Widgets, Weather, Calendar, Notifications,
+             and Walker float smoothly ON TOP of any open app without switching back to Home! -->
+        <activity
+            android:name=".OmarchyOverlayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.OmarchyOverlay"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Omarchy Notification Center & Media Controller Service -->
+        <service
+            android:name=".notifications.OmarchyNotificationService"
+            android:exported="false"
+            android:label="Omarchy Notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Built-in System-Wide Gesture Engine (works across all apps on HyperOS) -->
+        <service
+            android:name=".gesture.OmarchyGestureService"
+            android:exported="false"
+            android:label="@string/gesture_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/gesture_service_config" />
+        </service>
+    </application>
+</manifest>

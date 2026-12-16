@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Omarchy</string>
+    <string name="gesture_service_label">Omarchy Edge Gestures</string>
+    <string name="gesture_service_description">Provides system-wide full-screen edge gestures (Back, Home, Recents, Walker Search, and Omarchy Menu) on top of any app, including Xiaomi HyperOS.</string>
+</resources>

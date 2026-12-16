@@ -1,0 +1,157 @@
+package com.omarchy.launcher
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.omarchy.launcher.gesture.OmarchyGestureService
+import com.omarchy.launcher.theme.OmarchyTheme
+import com.omarchy.launcher.ui.LauncherScreen
+import com.omarchy.launcher.ui.LauncherViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: LauncherViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        // Allow our Omarchy Top Bar to draw cleanly edge-to-edge into the display cutout area
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        // Android 14+ (API 34): returning left from an open app (2 -> 1) slides Home in from the left!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(
+                OVERRIDE_TRANSITION_OPEN,
+                R.anim.omarchy_slide_in_left,
+                R.anim.omarchy_slide_out_right,
+            )
+        }
+
+        // Pressing Back on a Home launcher closes overlays or returns to Workspace 1, never finish()
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val s = viewModel.uiState.value
+                    when {
+                        s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen -> viewModel.closeOverlays()
+                        s.activeWorkspace != 1 -> viewModel.setWorkspace(1)
+                    }
+                }
+            },
+        )
+
+        handleOverlayIntent(intent)
+
+        setContent {
+            val state by viewModel.uiState.collectAsState()
+
+            // Hide Android's system status bar so Omarchy's Waybar is the single sleek top bar,
+            // and toggle the bottom 3-button nav bar on demand.
+            LaunchedEffect(state.preferences.showSystemNavBar, state.activePalette.isDark) {
+                applySystemBarVisibility(
+                    showNavBar = state.preferences.showSystemNavBar,
+                    isDarkTheme = state.activePalette.isDark,
+                )
+            }
+
+            OmarchyTheme(palette = state.activePalette) {
+                LauncherScreen(
+                    state = state,
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isHomeForeground = true
+        OmarchyGestureService.notifyReturnedHome()
+        // If returning from a dynamic app workspace (>= 2), land cleanly back on Home Desktop (1)
+        if (viewModel.uiState.value.activeWorkspace >= 2) {
+            viewModel.setWorkspace(1)
+        }
+        viewModel.refreshGestureServiceStatus()
+        val s = viewModel.uiState.value
+        applySystemBarVisibility(
+            showNavBar = s.preferences.showSystemNavBar,
+            isDarkTheme = s.activePalette.isDark,
+        )
+    }
+
+    override fun onPause() {
+        super.onPause()
+        isHomeForeground = false
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleOverlayIntent(intent)
+    }
+
+    private fun handleOverlayIntent(intent: Intent?) {
+        val wsIndex = intent?.getIntExtra(EXTRA_WORKSPACE_INDEX, -1) ?: -1
+        if (wsIndex in 0..1) {
+            viewModel.closeOverlays()
+            viewModel.setWorkspace(wsIndex)
+        }
+        when (intent?.getStringExtra(EXTRA_OPEN_OVERLAY)) {
+            OVERLAY_WALKER -> viewModel.openWalker()
+            OVERLAY_MENU -> viewModel.openMenu()
+            OVERLAY_SWITCHER -> viewModel.openSwitcher()
+            OVERLAY_WEATHER -> viewModel.openWeather()
+            OVERLAY_CALENDAR -> viewModel.toggleCalendar()
+            OVERLAY_NOTIFICATIONS -> viewModel.openNotifications()
+        }
+    }
+
+    private fun applySystemBarVisibility(showNavBar: Boolean, isDarkTheme: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDarkTheme
+        controller.isAppearanceLightNavigationBars = !isDarkTheme
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        // Always hide Android's status bar so Omarchy Bar is the sole top bar (no double bar!)
+        controller.hide(WindowInsetsCompat.Type.statusBars())
+
+        if (showNavBar) {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
+    companion object {
+        @Volatile
+        var isHomeForeground: Boolean = false
+
+        const val EXTRA_OPEN_OVERLAY = "com.omarchy.launcher.OPEN_OVERLAY"
+        const val EXTRA_WORKSPACE_INDEX = "com.omarchy.launcher.WORKSPACE_INDEX"
+        const val OVERLAY_WALKER = "walker"
+        const val OVERLAY_MENU = "menu"
+        const val OVERLAY_SWITCHER = "switcher"
+        const val OVERLAY_WEATHER = "weather"
+        const val OVERLAY_CALENDAR = "calendar"
+        const val OVERLAY_NOTIFICATIONS = "notifications"
+        const val OVERLAY_WIDGETS = "widgets"
+    }
+}
