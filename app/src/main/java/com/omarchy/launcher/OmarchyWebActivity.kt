@@ -90,6 +90,7 @@ class OmarchyWebActivity : ComponentActivity() {
         activeUrl = initialUrl
         activeTitle = initialTitle
         activeThemeSlug = themeSlug
+        activeInstance = this
         WorkspaceSessionManager.onWebAppOpened(activeUrl, activeTitle, activeThemeSlug)
         val palette = OmarchyThemeParser.loadAllBundledThemes(this)
             .find { it.slug == themeSlug }
@@ -265,6 +266,9 @@ class OmarchyWebActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         if (isFinishing) {
             WorkspaceSessionManager.closeWorkspace(WorkspaceSessionManager.webAppKey(activeUrl))
         }
@@ -273,7 +277,7 @@ class OmarchyWebActivity : ComponentActivity() {
 
     private fun closeAndFinish() {
         WorkspaceSessionManager.closeWorkspace(WorkspaceSessionManager.webAppKey(activeUrl))
-        finish()
+        finishAndRemoveTask()
     }
 
     private fun hideSystemStatusBar() {
@@ -287,6 +291,17 @@ class OmarchyWebActivity : ComponentActivity() {
         private const val EXTRA_URL = "url"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_THEME_SLUG = "theme_slug"
+
+        @Volatile
+        private var activeInstance: OmarchyWebActivity? = null
+
+        fun closeTaskIfOpen() {
+            activeInstance?.let { act ->
+                act.runOnUiThread {
+                    runCatching { act.finishAndRemoveTask() }
+                }
+            }
+        }
 
         fun launch(context: Context, url: String, title: String, themeSlug: String) {
             val normalized = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"

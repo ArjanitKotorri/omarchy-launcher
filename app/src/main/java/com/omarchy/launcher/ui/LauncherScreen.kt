@@ -566,9 +566,7 @@ fun LauncherScreen(
                     viewModel.switchToDynamicWorkspace(ws.number)
                 },
                 onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
-                onClearAllWorkspaces = {
-                    com.omarchy.launcher.data.WorkspaceSessionManager.clearAllWorkspaces()
-                },
+                onClearAllWorkspaces = viewModel::clearAllWorkspaces,
                 onOpenSystemRecents = viewModel::openSystemRecents,
                 onDismiss = viewModel::closeOverlays,
             )

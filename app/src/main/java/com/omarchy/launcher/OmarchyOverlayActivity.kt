@@ -186,9 +186,12 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 viewModel.switchToDynamicWorkspace(ws.number)
                                 finishCleanly()
                             },
-                            onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                            onCloseDynamicWorkspace = { pkg ->
+                                viewModel.closeDynamicWorkspace(pkg)
+                                finishCleanly()
+                            },
                             onClearAllWorkspaces = {
-                                com.omarchy.launcher.data.WorkspaceSessionManager.clearAllWorkspaces()
+                                viewModel.clearAllWorkspaces()
                                 finishCleanly()
                             },
                             onOpenSystemRecents = {

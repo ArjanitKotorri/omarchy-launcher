@@ -1,7 +1,9 @@
 package com.omarchy.launcher.gesture
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1387,10 +1389,207 @@ class OmarchyGestureService : AccessibilityService() {
             return instance?.performGlobalAction(GLOBAL_ACTION_RECENTS) ?: false
         }
 
+        fun dismissAppFromSystemRecents(appLabel: String, packageName: String) {
+            instance?.dismissAppInSystemRecents(appLabel, packageName)
+        }
+
+        fun clearAllFromSystemRecents(packages: List<String>) {
+            instance?.clearAllAppsInSystemRecents(packages)
+        }
+
         fun invalidateWaybar() {
             instance?.let { svc ->
                 svc.handler.post { svc.persistentBarView?.invalidate() }
             }
+        }
+    }
+
+    private fun findRecentsRoot(): AccessibilityNodeInfo? {
+        return runCatching {
+            windows.firstOrNull { w ->
+                val pkg = w.root?.packageName?.toString()
+                when {
+                    pkg == "com.android.systemui" -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                    isSystemOverviewPackage(pkg) -> true
+                    else -> false
+                }
+            }?.root
+        }.getOrNull() ?: rootInActiveWindow
+    }
+
+    private fun performSwipe(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        durationMs: Long,
+        onDone: () -> Unit = {},
+    ) {
+        val path = Path().apply {
+            moveTo(x1, y1)
+            lineTo(x2, y2)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+            .build()
+        dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    onDone()
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    onDone()
+                }
+            },
+            handler,
+        )
+    }
+
+    private fun dismissAppInSystemRecents(appLabel: String, packageName: String) {
+        runCatching {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.killBackgroundProcesses(packageName)
+        }
+        val targetLabel = appLabel.lowercase(Locale.getDefault())
+        val targetTail = packageName.substringAfterLast('.').lowercase(Locale.getDefault())
+
+        handler.post {
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+            fun tryFindAndSwipe(step: Int) {
+                val root = findRecentsRoot()
+                val dm = resources.displayMetrics
+                val w = dm.widthPixels.toFloat()
+                val h = dm.heightPixels.toFloat()
+
+                if (root != null) {
+                    val queue = ArrayDeque<AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var visited = 0
+                    var matchBounds: Rect? = null
+                    while (queue.isNotEmpty() && visited < 160 && matchBounds == null) {
+                        val node = queue.removeFirst()
+                        visited++
+                        val resId = node.viewIdResourceName.orEmpty()
+                        if (resId.endsWith("overview_panel") ||
+                            resId.endsWith("recents_view") ||
+                            node.className?.toString() == "android.widget.ListView"
+                        ) {
+                            for (i in 0 until node.childCount) {
+                                val child = node.getChild(i) ?: continue
+                                val cardLbl = (
+                                    child.contentDescription?.toString()?.trim()
+                                        ?: child.text?.toString()?.trim()
+                                    )?.lowercase(Locale.getDefault())
+                                if (cardLbl != null && (
+                                        cardLbl == targetLabel ||
+                                            cardLbl.contains(targetLabel) ||
+                                            (targetTail.length >= 4 && cardLbl.contains(targetTail))
+                                        )
+                                ) {
+                                    val r = Rect()
+                                    child.getBoundsInScreen(r)
+                                    if (r.width() > 40 && r.height() > 40) {
+                                        matchBounds = r
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        for (i in 0 until node.childCount) {
+                            node.getChild(i)?.let { queue.add(it) }
+                        }
+                    }
+
+                    if (matchBounds != null) {
+                        val cx = matchBounds.centerX().toFloat().coerceIn(w * 0.15f, w * 0.85f)
+                        val cy = matchBounds.centerY().toFloat().coerceIn(h * 0.35f, h * 0.65f)
+                        performSwipe(cx, cy, cx, h * 0.06f, 150L) {
+                            handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 300L)
+                        }
+                        return
+                    }
+                }
+
+                if (step < 6) {
+                    // Scroll rightward to reveal older cards in Recents
+                    performSwipe(w * 0.20f, h * 0.50f, w * 0.86f, h * 0.50f, 150L) {
+                        handler.postDelayed({ tryFindAndSwipe(step + 1) }, 240L)
+                    }
+                } else {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
+            handler.postDelayed({ tryFindAndSwipe(0) }, 360L)
+        }
+    }
+
+    private fun clearAllAppsInSystemRecents(packages: List<String>) {
+        runCatching {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            packages.forEach { pkg ->
+                if (!pkg.startsWith("webapp:")) {
+                    am.killBackgroundProcesses(pkg)
+                }
+            }
+        }
+
+        handler.post {
+            performGlobalAction(GLOBAL_ACTION_RECENTS)
+            fun tryClickClearAll(step: Int) {
+                val root = findRecentsRoot()
+                val dm = resources.displayMetrics
+                val w = dm.widthPixels.toFloat()
+                val h = dm.heightPixels.toFloat()
+
+                if (root != null) {
+                    val queue = ArrayDeque<AccessibilityNodeInfo>()
+                    queue.add(root)
+                    var visited = 0
+                    var clearBtn: AccessibilityNodeInfo? = null
+                    while (queue.isNotEmpty() && visited < 180 && clearBtn == null) {
+                        val node = queue.removeFirst()
+                        visited++
+                        val t = node.text?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
+                        val cd = node.contentDescription?.toString()?.trim()?.lowercase(Locale.getDefault()).orEmpty()
+                        val rid = node.viewIdResourceName.orEmpty().lowercase(Locale.getDefault())
+                        if (t == "clear all" || t == "close all" || cd == "clear all" || cd == "close all" || rid.endsWith("clear_all")) {
+                            clearBtn = node
+                            break
+                        }
+                        for (i in 0 until node.childCount) {
+                            node.getChild(i)?.let { queue.add(it) }
+                        }
+                    }
+
+                    if (clearBtn != null) {
+                        val clicked = clearBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        if (!clicked) {
+                            val r = Rect()
+                            clearBtn.getBoundsInScreen(r)
+                            if (r.width() > 0 && r.height() > 0) {
+                                performSwipe(r.centerX().toFloat(), r.centerY().toFloat(), r.centerX().toFloat(), r.centerY().toFloat(), 40L)
+                            }
+                        }
+                        handler.postDelayed({
+                            if (!MainActivity.isHomeForeground) {
+                                performGlobalAction(GLOBAL_ACTION_HOME)
+                            }
+                        }, 400L)
+                        return
+                    }
+                }
+
+                if (step < 8) {
+                    // Fast rightward swipe to reach the far-left "Clear all" button on Quickstep
+                    performSwipe(w * 0.14f, h * 0.50f, w * 0.92f, h * 0.50f, 120L) {
+                        handler.postDelayed({ tryClickClearAll(step + 1) }, 220L)
+                    }
+                } else {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
+            handler.postDelayed({ tryClickClearAll(0) }, 360L)
         }
     }
 }
