@@ -121,4 +121,57 @@ class AppRepository(private val context: Context) {
             context.startActivity(intent)
         }
     }
+
+    /**
+     * Opens a distraction-free search query (or direct URL) inside Brave Browser
+     * (`com.brave.browser` / beta / nightly), falling back to the default browser if Brave is absent.
+     */
+    fun openBraveFocusSearch(
+        rawInput: String,
+        engine: com.omarchy.launcher.ui.search.FocusSearchEngine,
+    ) {
+        val clean = rawInput.trim()
+        if (clean.isEmpty()) return
+
+        val looksLikeUrl = !clean.contains(' ') && (
+            clean.startsWith("http://", ignoreCase = true) ||
+                clean.startsWith("https://", ignoreCase = true) ||
+                Regex("""^[a-zA-Z0-9-]+(\.[a-zA-Z]{2,})+(/.*)?$""").matches(clean)
+            )
+        val targetUrl = if (looksLikeUrl) {
+            if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) clean else "https://$clean"
+        } else {
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            when (engine) {
+                com.omarchy.launcher.ui.search.FocusSearchEngine.BRAVE -> "https://search.brave.com/search?q=$encoded"
+                com.omarchy.launcher.ui.search.FocusSearchEngine.DDG -> "https://duckduckgo.com/?q=$encoded"
+                com.omarchy.launcher.ui.search.FocusSearchEngine.GOOGLE -> "https://www.google.com/search?q=$encoded"
+            }
+        }
+
+        val bravePackages = listOf(
+            "com.brave.browser",
+            "com.brave.browser_beta",
+            "com.brave.browser_nightly",
+        )
+        val installedBrave = bravePackages.firstOrNull { pkg ->
+            runCatching { context.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (installedBrave != null) setPackage(installedBrave)
+        }
+        runCatching {
+            context.startActivity(intent)
+            if (installedBrave != null) {
+                WorkspaceSessionManager.onAppOpened(
+                    context = context,
+                    packageName = installedBrave,
+                    labelHint = "Brave",
+                    explicitLaunch = true,
+                )
+            }
+        }
+    }
 }

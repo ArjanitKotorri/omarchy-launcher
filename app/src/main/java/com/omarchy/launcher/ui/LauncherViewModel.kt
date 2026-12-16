@@ -72,6 +72,7 @@ data class LauncherUiState(
     val isNotificationsOpen: Boolean = false,
     val isThemeCreatorOpen: Boolean = false,
     val isCommunityThemesOpen: Boolean = false,
+    val isFocusSearchOpen: Boolean = false,
     val communityThemes: List<CommunityThemeEntry> = emptyList(),
     val isLoadingCommunityThemes: Boolean = false,
     val installingThemeSlug: String? = null,
@@ -963,6 +964,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun openFocusSearch() {
+        _uiState.update {
+            it.copy(
+                isFocusSearchOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+                isThemeCreatorOpen = false,
+                isCommunityThemesOpen = false,
+            )
+        }
+    }
+
+    fun submitFocusSearch(query: String, engine: com.omarchy.launcher.ui.search.FocusSearchEngine) {
+        closeOverlays()
+        appRepository.openBraveFocusSearch(query, engine)
+    }
+
     fun closeOverlays() {
         _uiState.update {
             it.copy(
@@ -976,6 +1000,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isNotificationsOpen = false,
                 isThemeCreatorOpen = false,
                 isCommunityThemesOpen = false,
+                isFocusSearchOpen = false,
                 weatherSearchResults = emptyList(),
                 searchQuery = "",
             )

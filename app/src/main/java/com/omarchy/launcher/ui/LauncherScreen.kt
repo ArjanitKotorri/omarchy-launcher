@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +72,7 @@ import com.omarchy.launcher.ui.menu.OmarchyMenu
 import com.omarchy.launcher.ui.theme.CommunityThemesModal
 import com.omarchy.launcher.ui.theme.CustomThemeCreatorModal
 import com.omarchy.launcher.ui.notifications.NotificationsPanel
+import com.omarchy.launcher.ui.search.FocusSearchModal
 import com.omarchy.launcher.ui.switcher.WindowSwitcherOverlay
 import com.omarchy.launcher.ui.walker.WalkerOverlay
 import com.omarchy.launcher.ui.weather.WeatherPanel
@@ -135,6 +137,7 @@ fun LauncherScreen(
                 state.isDockEditorOpen,
                 state.isThemeCreatorOpen,
                 state.isCommunityThemesOpen,
+                state.isFocusSearchOpen,
             ) {
                 var startX = 0f
                 detectVerticalDragGestures(
@@ -153,7 +156,8 @@ fun LauncherScreen(
                             !state.isSwitcherOpen &&
                             !state.isDockEditorOpen &&
                             !state.isThemeCreatorOpen &&
-                            !state.isCommunityThemesOpen
+                            !state.isCommunityThemesOpen &&
+                            !state.isFocusSearchOpen
                         // Only handle desktop vertical gestures on Home Desktop (page 1),
                         // so vertical scrolling on Feeds (N) never triggers Walker or Notifications!
                         if (noOverlay && workspacePagerState.currentPage == 1) {
@@ -288,7 +292,7 @@ fun LauncherScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Sleek integrated Omarchy micro-strip (Now Playing pill on left only when media is active; Widgets pill on right)
+                // Sleek integrated Omarchy micro-strip (Brave Focus Search on left, Widgets pill on right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -297,36 +301,64 @@ fun LauncherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val np = state.nowPlaying
-                    if (np != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(c.background.copy(alpha = 0.56f))
                                 .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                .clickable { viewModel.openNotifications() }
+                                .clickable(onClick = viewModel::openFocusSearch)
                                 .padding(horizontal = 9.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = "Now Playing",
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Brave Focus Search",
                                 tint = c.accent,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = np.title,
+                                text = "brave",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.6.sp,
                                 ),
-                                color = c.brightForeground.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                color = c.brightForeground.copy(alpha = 0.82f),
                             )
                         }
-                    } else {
-                        Spacer(Modifier.width(1.dp))
+                        if (np != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(c.background.copy(alpha = 0.56f))
+                                    .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                    .clickable { viewModel.openNotifications() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = "Now Playing",
+                                    tint = c.accent,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = np.title,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = c.brightForeground.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -717,6 +749,14 @@ fun LauncherScreen(
                 onInstallTheme = viewModel::installCommunityTheme,
                 onViewUrl = viewModel::openWebUrl,
                 onRefresh = viewModel::refreshCommunityThemes,
+                onDismiss = viewModel::closeOverlays,
+            )
+        }
+
+        // Distraction-Free Focus Search (opens directly in Brave Browser)
+        OmarchyOverlayMotion(visible = state.isFocusSearchOpen) {
+            FocusSearchModal(
+                onSubmit = viewModel::submitFocusSearch,
                 onDismiss = viewModel::closeOverlays,
             )
         }

@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 override fun handleOnBackPressed() {
                     val s = viewModel.uiState.value
                     when {
-                        s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen -> viewModel.closeOverlays()
+                        s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen || s.isFocusSearchOpen -> viewModel.closeOverlays()
                         s.activeWorkspace != 1 -> viewModel.setWorkspace(1)
                     }
                 }
