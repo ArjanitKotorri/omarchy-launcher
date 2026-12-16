@@ -125,6 +125,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isHomeForeground = true
         com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
+        // Re-assert HyperOS 3.0 gestural navbar overlay on a background thread (0% idle overhead)
+        Thread { com.omarchy.launcher.data.ShizukuTaskEngine.ensureHyperOsGesturesActive(applicationContext) }.start()
         // Auto-migrate legacy global `immersive.status=*` so MainActivity is never letterboxed at the cutout
         runCatching {
             val cur = Settings.Global.getString(contentResolver, "policy_control")

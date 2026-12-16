@@ -63,6 +63,7 @@ fun WalkerOverlay(
     onQueryChange: (String) -> Unit,
     onExecuteResult: (WalkerResult) -> Unit,
     onPinApp: (String) -> Unit,
+    onFloatApp: (com.omarchy.launcher.data.AppInfo) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val c = LocalOmarchyColors.current
@@ -215,6 +216,20 @@ fun WalkerOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(c.background.copy(alpha = 0.72f))
+                                        .border(1.dp, c.accent.copy(alpha = 0.40f), RoundedCornerShape(4.dp))
+                                        .clickable { onFloatApp(item.app) }
+                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = "FLOAT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = c.foreground.copy(alpha = 0.72f),
+                                    )
+                                }
                             }
                         }
 

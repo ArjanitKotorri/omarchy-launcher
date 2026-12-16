@@ -673,6 +673,7 @@ fun LauncherScreen(
                 onQueryChange = viewModel::onSearchQueryChange,
                 onExecuteResult = viewModel::executeWalkerResult,
                 onPinApp = viewModel::togglePin,
+                onFloatApp = viewModel::launchAppFloating,
                 onDismiss = viewModel::closeOverlays,
             )
         }

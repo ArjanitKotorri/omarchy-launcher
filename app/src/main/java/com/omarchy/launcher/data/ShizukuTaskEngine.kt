@@ -60,6 +60,7 @@ object ShizukuTaskEngine {
                     "Landroid/app/ActivityOptions",
                     "Landroid/content/pm/IPackageManager",
                     "Landroid/content/pm/ParceledListSlice",
+                    "Landroid/content/om/IOverlayManager",
                 )
             }
         }
@@ -314,9 +315,62 @@ object ShizukuTaskEngine {
         }.getOrDefault(false)
     }
 
+    /** Returns true on Xiaomi / Redmi / POCO devices running MIUI or HyperOS. */
+    fun isXiaomiHyperOs(): Boolean {
+        val m = Build.MANUFACTURER.lowercase()
+        val b = Build.BRAND.lowercase()
+        return m.contains("xiaomi") || b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")
+    }
+
+    /**
+     * Enables Android's native gestural navigation overlay (`com.android.internal.systemui.navbar.gestural`)
+     * directly via `IOverlayManager` over Shizuku Binder IPC — zero shell process, zero idle overhead!
+     * Required on HyperOS 2/3 so full-screen edge gestures stay active with third-party launchers.
+     */
+    fun setGesturalNavOverlayEnabled(enabled: Boolean): Boolean {
+        if (!isReady()) return false
+        ensureHiddenApiUnlocked()
+        return runCatching {
+            val rawBinder = SystemServiceHelper.getSystemService("overlay") ?: return false
+            val wrapped = ShizukuBinderWrapper(rawBinder)
+            val stubClass = Class.forName("android.content.om.IOverlayManager\$Stub")
+            val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
+            val om = asInterface.invoke(null, wrapped) ?: return false
+            val targetPkg = if (enabled) {
+                "com.android.internal.systemui.navbar.gestural"
+            } else {
+                "com.android.internal.systemui.navbar.threebutton"
+            }
+            val omIface = Class.forName("android.content.om.IOverlayManager")
+            val setExcl = omIface.getMethod(
+                "setEnabledExclusiveInCategory",
+                String::class.java,
+                Int::class.javaPrimitiveType,
+            )
+            setExcl.invoke(om, targetPkg, currentUserId()) as? Boolean ?: true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Lightweight on-resume guard for HyperOS 2/3: if the user enabled Hide 3-Button Bar,
+     * re-asserts `force_fsg_nav_bar=1` + `navbar.gestural` overlay in case HyperOS tried to revert it.
+     */
+    fun ensureHyperOsGesturesActive(context: Context) {
+        if (!isHyperOsNavHidden(context)) return
+        runCatching {
+            if (hasWriteSecureSettings(context)) {
+                Settings.Global.putInt(context.contentResolver, "force_fsg_nav_bar", 1)
+                Settings.Global.putInt(context.contentResolver, "hide_gesture_line", 1)
+            }
+            if (isReady()) {
+                setGesturalNavOverlayEnabled(true)
+            }
+        }
+    }
+
     /**
      * Globally hides Xiaomi HyperOS's forced 3-button navigation bar (`force_fsg_nav_bar=1` +
-     * `hide_gesture_line=1`) so Omarchy's full-screen Edge Gestures & Workspace Overview take over!
+     * `hide_gesture_line=1` + `IOverlayManager` gestural overlay) so full-screen gestures stay active!
      */
     fun setHyperOsNavHidden(context: Context, hidden: Boolean): Boolean {
         if (!ensureWriteSecureSettings(context)) return false
@@ -331,6 +385,8 @@ object ShizukuTaskEngine {
                 "policy_control",
                 if (hidden) "immersive.status=apps,-${context.packageName}" else "",
             )
+            // Enable native gestural navbar overlay so HyperOS 2/3 edge-swipe gestures stay alive!
+            setGesturalNavOverlayEnabled(hidden)
             true
         }.getOrDefault(false)
     }
@@ -415,13 +471,13 @@ object ShizukuTaskEngine {
     }
 
     /**
-     * Builds the ActivityOptions Bundle for launching an app:
-     * - When True Hyprland Window Shrink (`enable_freeform_support=1`) is enabled, launches the app
-     *   in `WINDOWING_MODE_FREEFORM (5)` shrunk cleanly to `computeHyprlandWindowBounds(context)`!
-     * - Otherwise falls back cleanly to our smooth Hyprland fade animation.
+     * Builds the ActivityOptions Bundle for launching an app in normal tiled workspace mode:
+     * - On Xiaomi/HyperOS, uses crisp fullscreen + fade (avoiding HyperOS's hardcoded 0.55x Freeform popup scale;
+     *   use `buildFloatingLaunchBundle()` whenever the user explicitly wants Xiaomi's native Floating Pop-Up!).
+     * - On AOSP/Pixel with Freeform Shrink enabled, launches in `WINDOWING_MODE_FREEFORM (5)` resized to Hyprland bounds.
      */
     fun buildHyprlandLaunchBundle(context: Context): Bundle? {
-        if (isFreeformShrinkEnabled(context) && isReady()) {
+        if (!isXiaomiHyperOs() && isFreeformShrinkEnabled(context) && isReady()) {
             ensureHiddenApiUnlocked()
             val shrunk = runCatching {
                 val options = ActivityOptions.makeBasic()
@@ -441,6 +497,23 @@ object ShizukuTaskEngine {
                 R.anim.omarchy_ws_fade_in,
                 R.anim.omarchy_ws_fade_out,
             ).toBundle()
+        }.getOrNull()
+    }
+
+    /**
+     * Builds an ActivityOptions Bundle that explicitly launches any app into Xiaomi HyperOS's
+     * native Floating Window / Pop-Up mode (`WINDOWING_MODE_FREEFORM = 5`), just like Hyprland `Super+V`!
+     */
+    fun buildFloatingLaunchBundle(context: Context): Bundle? {
+        ensureHiddenApiUnlocked()
+        return runCatching {
+            val options = ActivityOptions.makeBasic()
+            val setMode = ActivityOptions::class.java.getMethod(
+                "setLaunchWindowingMode",
+                Int::class.javaPrimitiveType,
+            )
+            setMode.invoke(options, 5) // WINDOWING_MODE_FREEFORM -> Xiaomi native Floating Pop-Up
+            options.toBundle()
         }.getOrNull()
     }
 
@@ -525,6 +598,9 @@ object ShizukuTaskEngine {
 
     /** Schedules 3 quick one-shot resize passes right after launching an app (0% idle overhead). */
     fun scheduleHyprlandResize(context: Context, packageName: String) {
+        // On Xiaomi HyperOS, native Freeform is reserved for explicit Floating Pop-Ups (buildFloatingLaunchBundle),
+        // not forced on normal tiled app launches (HyperOS hardcodes a 0.55x popup scale on mode=freeform).
+        if (isXiaomiHyperOs()) return
         if (!isFreeformShrinkEnabled(context) || !isReady()) return
         val appCtx = context.applicationContext
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())

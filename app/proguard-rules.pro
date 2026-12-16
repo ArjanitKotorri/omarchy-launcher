@@ -26,6 +26,8 @@
 -dontwarn android.content.pm.IPackageManager
 -dontwarn android.content.pm.IPackageManager$Stub
 -dontwarn android.content.pm.ParceledListSlice
+-dontwarn android.content.om.IOverlayManager
+-dontwarn android.content.om.IOverlayManager$Stub
 -dontwarn android.app.StatusBarManager
 
 # Strip verbose debug logs in production builds

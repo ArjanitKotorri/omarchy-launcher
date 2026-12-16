@@ -65,6 +65,24 @@ class AppRepository(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    /** Launches an app into Xiaomi HyperOS's native Floating Window / Pop-Up (`WINDOWING_MODE_FREEFORM = 5`). */
+    fun launchAppFloating(app: AppInfo): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(app.packageName, app.activityName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+            }
+            val options = ShizukuTaskEngine.buildFloatingLaunchBundle(context)
+            if (options != null) {
+                context.startActivity(intent, options)
+            } else {
+                context.startActivity(intent)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     fun openAppInfo(packageName: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", packageName, null)

@@ -238,6 +238,10 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 viewModel.executeWalkerResult(it)
                             },
                             onPinApp = viewModel::togglePin,
+                            onFloatApp = {
+                                viewModel.launchAppFloating(it)
+                                finishCleanly()
+                            },
                             onDismiss = dismissAndClose,
                         )
                         state.isMenuOpen -> OmarchyMenu(

@@ -1241,6 +1241,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Opens an app directly in Xiaomi HyperOS's native Floating Window / Pop-Up (`Super+V`). */
+    fun launchAppFloating(app: AppInfo) {
+        closeOverlays()
+        if (appRepository.launchAppFloating(app)) {
+            showToast("Floating · ${app.label}")
+        } else {
+            launchApp(app)
+        }
+    }
+
     fun openAppInfo(packageName: String) {
         closeOverlays()
         appRepository.openAppInfo(packageName)
