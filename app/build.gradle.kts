@@ -12,13 +12,33 @@ android {
         applicationId = "com.omarchy.launcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.4.0-alpha"
+        versionCode = 4
+        versionName = "0.4.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("OMARCHY_KEYSTORE_PATH")
+                ?: "${System.getProperty("user.home")}/.config/omarchy-launcher/release.jks"
+            val ksFile = file(ksPath)
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("OMARCHY_KEYSTORE_PASS") ?: "omarchy-release-key"
+                keyAlias = System.getenv("OMARCHY_KEY_ALIAS") ?: "omarchy"
+                keyPassword = System.getenv("OMARCHY_KEY_PASS") ?: "omarchy-release-key"
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            val relSigning = signingConfigs.getByName("release")
+            if (relSigning.storeFile?.exists() == true) {
+                signingConfig = relSigning
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
