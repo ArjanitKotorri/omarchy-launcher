@@ -212,8 +212,8 @@ fun WindowSwitcherOverlay(
 
                         Column(
                             modifier = Modifier
-                                .width(126.dp)
-                                .height(166.dp)
+                                .width(132.dp)
+                                .height(180.dp)
                                 .background(
                                     if (isActive) c.accent.copy(alpha = 0.12f) else c.darkerBackground.copy(alpha = 0.92f),
                                 )
@@ -259,24 +259,6 @@ fun WindowSwitcherOverlay(
                                         ),
                                         color = c.cyan,
                                     )
-                                } else if (com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(ws.packageName)) {
-                                    // 1-tap restore Hyprland tiled gaps for any app popped to fullscreen!
-                                    Box(
-                                        modifier = Modifier
-                                            .background(c.accent.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
-                                            .border(0.75.dp, c.accent, RoundedCornerShape(4.dp))
-                                            .clickable { onReTileWorkspace(ws.packageName) }
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                                    ) {
-                                        Text(
-                                            text = "TILE",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 8.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            ),
-                                            color = c.accent,
-                                        )
-                                    }
                                 }
 
                                 Icon(
@@ -297,13 +279,13 @@ fun WindowSwitcherOverlay(
                                     contentDescription = ws.label,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(50.dp)
+                                        .size(48.dp)
                                         .clip(RoundedCornerShape(12.dp)),
                                 )
                             } else if (ws.webUrl != null) {
                                 Box(
                                     modifier = Modifier
-                                        .size(50.dp)
+                                        .size(48.dp)
                                         .background(c.cyan.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -311,13 +293,13 @@ fun WindowSwitcherOverlay(
                                         imageVector = Icons.Rounded.Public,
                                         contentDescription = ws.label,
                                         tint = c.cyan,
-                                        modifier = Modifier.size(28.dp),
+                                        modifier = Modifier.size(26.dp),
                                     )
                                 }
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .size(50.dp)
+                                        .size(48.dp)
                                         .background(c.accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -329,17 +311,46 @@ fun WindowSwitcherOverlay(
                                 }
                             }
 
-                            // Bottom: Exact App / Web-App Title
-                            Text(
-                                text = ws.label,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = if (isActive) c.accent else c.brightForeground,
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            // Bottom: Exact App / Web-App Title + clear 1-tap `TILE WITH GAPS` button for fullscreen apps
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = ws.label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontSize = 12.sp,
+                                    ),
+                                    color = if (isActive) c.accent else c.brightForeground,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (ws.webUrl == null &&
+                                    com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(ws.packageName)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(c.accent.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
+                                            .border(1.dp, c.accent, RoundedCornerShape(4.dp))
+                                            .clickable { onReTileWorkspace(ws.packageName) }
+                                            .padding(vertical = 3.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "⊞ TILE GAPS",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = c.accent,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

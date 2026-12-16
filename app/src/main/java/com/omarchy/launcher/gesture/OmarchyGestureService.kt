@@ -611,6 +611,9 @@ class OmarchyGestureService : AccessibilityService() {
         private var prevArrowEndX = 0f
         private var nextArrowStartX = 0f
         private var nextArrowEndX = 0f
+        private var retileStartX = -1f
+        private var retileEndX = -1f
+        private var retilePackage: String? = null
         private var notifStartX = 0f
         private var notifEndX = 0f
         private var weatherStartX = 0f
@@ -628,6 +631,12 @@ class OmarchyGestureService : AccessibilityService() {
             }
             if (x in nextArrowStartX..nextArrowEndX) {
                 WorkspaceSessionManager.cycleWorkspace(context, 1)
+                return
+            }
+            if (retilePackage != null && x in retileStartX..retileEndX) {
+                retilePackage?.let { pkg ->
+                    WorkspaceSessionManager.reTileWorkspace(context, pkg)
+                }
                 return
             }
             workspaceHitZones.firstOrNull { (rect, _) -> x >= rect.left && x <= rect.right }?.let { (_, wsNum) ->
@@ -922,6 +931,32 @@ class OmarchyGestureService : AccessibilityService() {
             } else {
                 nextArrowStartX = -1f
                 nextArrowEndX = -1f
+            }
+
+            // Direct 1-tap `⊞` (Restore Hyprland Gaps) button right on the Waybar whenever you're
+            // inside a fullscreen app that was popped out from a tile!
+            val activePkgNow = WorkspaceSessionManager.activeAppPackage.value
+            val canReTileNow = isInThirdPartyApp &&
+                activePkgNow != null &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow)
+            if (canReTileNow && cursorX + dp(24f) <= notchLeftEdge) {
+                val bx = cursorX + dp(4f)
+                val boxSize = dp(12.5f)
+                val topY = centerY - boxSize / 2f
+                iconStrokePaint.color = activeAccentColor
+                iconStrokePaint.strokeWidth = dp(1.35f)
+                tempRect.set(bx, topY, bx + boxSize, topY + boxSize)
+                canvas.drawRoundRect(tempRect, dp(2f), dp(2f), iconStrokePaint)
+                // Inner tiled gap square icon
+                tempRect.set(bx + dp(3f), topY + dp(3f), bx + boxSize - dp(3f), topY + boxSize - dp(3f))
+                canvas.drawRect(tempRect, iconStrokePaint)
+                retileStartX = cursorX
+                retileEndX = bx + boxSize + dp(6f)
+                retilePackage = activePkgNow
+            } else {
+                retileStartX = -1f
+                retileEndX = -1f
+                retilePackage = null
             }
 
             // 3. Right Side Status Cluster: Weather (`-4°`) + Clock (`03:26`) + Vertical Battery (`100%`)

@@ -285,6 +285,35 @@ object WorkspaceSessionManager {
         return _openWorkspaces.value.find { it.packageName == pkg }?.number ?: activeHomePage
     }
 
+    /**
+     * Lifecycle-safe restore: moves a Display-0 fullscreen app cleanly back into our live
+     * Hyprland VirtualDisplay tile (with 8.5dp gaps). Safe to call from MainActivity,
+     * OmarchyOverlayActivity, or the persistent Waybar!
+     */
+    fun reTileWorkspace(context: Context, packageName: String) {
+        val appCtx = context.applicationContext
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
+        val ws = _openWorkspaces.value.find { it.packageName == packageName } ?: return
+        val wsNum = ws.number
+        Thread {
+            if (ShizukuTaskEngine.isReady()) {
+                ShizukuTaskEngine.removeTaskForPackage(appCtx, packageName)
+                runCatching { Thread.sleep(100L) }
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                activeHomePage = wsNum
+                _activeAppPackage.value = null
+                val intent = Intent(appCtx, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, wsNum)
+                }
+                appCtx.startActivity(intent)
+                OmarchyGestureService.notifyReturnedHome()
+                OmarchyGestureService.updateHomePage(wsNum)
+            }
+        }.start()
+    }
+
     fun switchToWorkspaceNumber(context: Context, number: Int) {
         val currentNum = getActiveWorkspaceNumber()
 
