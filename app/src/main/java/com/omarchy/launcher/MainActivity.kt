@@ -58,9 +58,17 @@ class MainActivity : ComponentActivity() {
         com.omarchy.launcher.data.WorkspaceSessionManager.init(this)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        // Allow our Omarchy Top Bar to draw cleanly edge-to-edge into the display cutout area
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // Allow our Omarchy Top Bar & wallpaper to draw 100% edge-to-edge from y=0 into the display cutout area,
+        // even when Android Freeform support is enabled (fitInsetsTypes = 0 prevents DecorView's 136px black top margin!)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

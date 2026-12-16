@@ -1418,6 +1418,15 @@ class OmarchyGestureService : AccessibilityService() {
             }
         }
 
+        /** Triggers Android's native Home action so any floating Freeform window is cleanly minimized. */
+        fun minimizeToHome() {
+            instance?.let { svc ->
+                svc.handler.post {
+                    runCatching { svc.performGlobalAction(GLOBAL_ACTION_HOME) }
+                }
+            }
+        }
+
         fun openNotifications(): Boolean {
             return instance?.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) ?: false
         }

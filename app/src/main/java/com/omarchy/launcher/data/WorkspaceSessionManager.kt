@@ -300,6 +300,10 @@ object WorkspaceSessionManager {
                 // Already on Home -> let Compose HorizontalPager animate smoothly without Activity flash
                 context.startActivity(intent)
             } else {
+                // If Freeform window shrinking is active, minimize floating Freeform tasks via Home action
+                if (ShizukuTaskEngine.isFreeformShrinkEnabled(context)) {
+                    OmarchyGestureService.minimizeToHome()
+                }
                 val fadeAnim = ActivityOptions.makeCustomAnimation(
                     context,
                     R.anim.omarchy_ws_fade_in,
@@ -368,9 +372,14 @@ object WorkspaceSessionManager {
                     context.startActivity(launchIntent)
                 }
                 if (ShizukuTaskEngine.isFreeformShrinkEnabled(context) && ShizukuTaskEngine.isReady()) {
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                    mainHandler.postDelayed(
                         { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, packageName) }.start() },
-                        220L,
+                        180L,
+                    )
+                    mainHandler.postDelayed(
+                        { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, packageName) }.start() },
+                        480L,
                     )
                 }
                 _activeAppPackage.value = packageName
