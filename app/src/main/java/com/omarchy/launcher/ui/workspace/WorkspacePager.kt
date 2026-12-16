@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -86,6 +87,7 @@ fun WorkspacePager(
     onAddFeedUrl: (String) -> Unit,
     onRemoveFeedSource: (String) -> Unit,
     onRefreshFeeds: () -> Unit,
+    onLoadMoreFeeds: () -> Unit = {},
     onOpenFeedPost: (String) -> Unit,
     onSelectTheme: (String) -> Unit,
     onNextBackground: () -> Unit,
@@ -131,6 +133,7 @@ fun WorkspacePager(
                 onAddFeedUrl = onAddFeedUrl,
                 onRemoveFeedSource = onRemoveFeedSource,
                 onRefreshFeeds = onRefreshFeeds,
+                onLoadMoreFeeds = onLoadMoreFeeds,
                 onOpenFeedPost = onOpenFeedPost,
             )
             1 -> CleanDesktopWorkspace(
@@ -310,6 +313,7 @@ private fun FeedsWorkspace(
     onAddFeedUrl: (String) -> Unit,
     onRemoveFeedSource: (String) -> Unit,
     onRefreshFeeds: () -> Unit,
+    onLoadMoreFeeds: () -> Unit = {},
     onOpenFeedPost: (String) -> Unit,
 ) {
     val c = LocalOmarchyColors.current
@@ -561,7 +565,24 @@ private fun FeedsWorkspace(
                     }
                 }
                 else -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(listState, filteredPosts.size, state.hasMoreFeeds, state.isLoadingMoreFeeds) {
+                        snapshotFlow {
+                            val layout = listState.layoutInfo
+                            val lastIdx = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            val total = layout.totalItemsCount
+                            total > 0 && lastIdx >= total - 4
+                        }.collect { nearBottom ->
+                            if (nearBottom && state.hasMoreFeeds && !state.isLoadingMoreFeeds) {
+                                onLoadMoreFeeds()
+                            }
+                        }
+                    }
+
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                         items(filteredPosts) { post ->
                             Column(
                                 modifier = Modifier
@@ -599,6 +620,32 @@ private fun FeedsWorkspace(
                                 thickness = 0.5.dp,
                                 color = c.foreground.copy(alpha = 0.08f),
                             )
+                        }
+
+                        // Infinite scroll status footer
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (state.hasMoreFeeds) onLoadMoreFeeds() else onRefreshFeeds()
+                                    }
+                                    .padding(vertical = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = when {
+                                        state.isLoadingMoreFeeds -> "LOADING MORE POSTS..."
+                                        state.hasMoreFeeds -> "LOAD MORE ›"
+                                        else -> "END OF FEED · TAP TO REFRESH"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                    ),
+                                    color = if (state.hasMoreFeeds) c.accent else c.foreground.copy(alpha = 0.5f),
+                                )
+                            }
                         }
                     }
                 }

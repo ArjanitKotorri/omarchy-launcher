@@ -259,6 +259,7 @@ fun LauncherScreen(
                 onAddFeedUrl = viewModel::addFeedByUrl,
                 onRemoveFeedSource = viewModel::removeFeedSource,
                 onRefreshFeeds = viewModel::refreshFeeds,
+                onLoadMoreFeeds = viewModel::loadMoreFeeds,
                 onOpenFeedPost = viewModel::openFeedPost,
                 onSelectTheme = viewModel::setTheme,
                 onNextBackground = viewModel::nextBackground,

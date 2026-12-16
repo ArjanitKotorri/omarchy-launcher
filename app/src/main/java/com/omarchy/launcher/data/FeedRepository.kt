@@ -98,9 +98,55 @@ class FeedRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchFeedsPage(
+        sources: List<FeedSource>,
+        page: Int,
+        existingLinks: Set<String>,
+    ): List<FeedPost> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val perSource = sources.map { source ->
+                async {
+                    runCatching { fetchSingleFeedPage(source, page, existingLinks) }.getOrDefault(emptyList())
+                }
+            }.awaitAll()
+            val maxLen = perSource.maxOfOrNull { it.size } ?: 0
+            buildList {
+                for (i in 0 until maxLen) {
+                    for (list in perSource) {
+                        if (i < list.size) add(list[i])
+                    }
+                }
+            }.distinctBy { it.link }
+        }
+    }
+
     private fun fetchSingleFeed(source: FeedSource): List<FeedPost> {
         val xml = httpGet(source.url)
-        return parseFeedXml(xml, source.name).take(35)
+        return parseFeedXml(xml, source.name)
+    }
+
+    private fun fetchSingleFeedPage(
+        source: FeedSource,
+        page: Int,
+        existingLinks: Set<String>,
+    ): List<FeedPost> {
+        val sep = if (source.url.contains('?')) '&' else '?'
+        val candidates = buildList {
+            if (source.url.contains("ycombinator.com", ignoreCase = true)) {
+                add("https://hnrss.org/frontpage?count=${25 * page}")
+                add("https://hnrss.org/newest?count=${25 * page}")
+            }
+            add("${source.url}${sep}paged=$page")
+            add("${source.url}${sep}page=$page")
+        }
+        for (url in candidates) {
+            val fresh = runCatching {
+                val xml = httpGet(url)
+                parseFeedXml(xml, source.name).filter { it.link !in existingLinks }
+            }.getOrDefault(emptyList())
+            if (fresh.isNotEmpty()) return fresh
+        }
+        return emptyList()
     }
 
     private fun httpGet(urlString: String): String {

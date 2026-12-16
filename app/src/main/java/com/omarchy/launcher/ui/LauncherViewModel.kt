@@ -97,6 +97,9 @@ data class LauncherUiState(
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val feedPosts: List<FeedPost> = emptyList(),
     val isLoadingFeeds: Boolean = false,
+    val isLoadingMoreFeeds: Boolean = false,
+    val hasMoreFeeds: Boolean = true,
+    val feedPage: Int = 1,
     val feedError: String? = null,
     val statusToast: String? = null,
 ) {
@@ -327,18 +330,62 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshFeeds() {
         val sources = _uiState.value.preferences.feedSources
         if (sources.isEmpty()) {
-            _uiState.update { it.copy(feedPosts = emptyList(), isLoadingFeeds = false, feedError = null) }
+            _uiState.update {
+                it.copy(
+                    feedPosts = emptyList(),
+                    isLoadingFeeds = false,
+                    isLoadingMoreFeeds = false,
+                    hasMoreFeeds = false,
+                    feedPage = 1,
+                    feedError = null,
+                )
+            }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingFeeds = true, feedError = null) }
+            _uiState.update {
+                it.copy(
+                    isLoadingFeeds = true,
+                    isLoadingMoreFeeds = false,
+                    hasMoreFeeds = true,
+                    feedPage = 1,
+                    feedError = null,
+                )
+            }
             val posts = feedRepository.fetchAllFeeds(sources)
             _uiState.update {
                 it.copy(
                     feedPosts = posts,
                     isLoadingFeeds = false,
+                    hasMoreFeeds = posts.isNotEmpty(),
                     feedError = if (posts.isEmpty()) "Could not load posts (check internet or feed URL)" else null,
                 )
+            }
+        }
+    }
+
+    fun loadMoreFeeds() {
+        val s = _uiState.value
+        if (s.isLoadingFeeds || s.isLoadingMoreFeeds || !s.hasMoreFeeds) return
+        val sources = s.preferences.feedSources
+        if (sources.isEmpty()) return
+        val nextPage = s.feedPage + 1
+        val existingLinks = s.feedPosts.map { it.link }.toSet()
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreFeeds = true) }
+            val more = feedRepository.fetchFeedsPage(sources, nextPage, existingLinks)
+            _uiState.update { cur ->
+                if (more.isEmpty()) {
+                    cur.copy(isLoadingMoreFeeds = false, hasMoreFeeds = false)
+                } else {
+                    cur.copy(
+                        feedPosts = cur.feedPosts + more,
+                        feedPage = nextPage,
+                        isLoadingMoreFeeds = false,
+                        hasMoreFeeds = true,
+                    )
+                }
             }
         }
     }
