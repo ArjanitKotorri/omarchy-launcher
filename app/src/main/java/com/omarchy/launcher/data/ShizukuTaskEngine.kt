@@ -1,11 +1,14 @@
 package com.omarchy.launcher.data
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -51,6 +54,8 @@ object ShizukuTaskEngine {
                     "Landroid/app/IActivityTaskManager\$Stub;",
                     "Landroid/app/IActivityManager;",
                     "Landroid/app/IActivityManager\$Stub;",
+                    "Landroid/content/pm/IPackageManager;",
+                    "Landroid/content/pm/IPackageManager\$Stub;",
                     "Landroid/content/pm/ParceledListSlice;",
                 )
             }
@@ -250,6 +255,86 @@ object ShizukuTaskEngine {
                 runCatching { forceStop?.invoke(iAm, t.packageName, currentUserId()) }
                 runCatching { am.killBackgroundProcesses(t.packageName) }
             }
+            true
+        }.getOrDefault(false)
+    }
+
+    // ── HyperOS Takeover Mode (WRITE_SECURE_SETTINGS granted once via Shizuku, persists across reboots!) ──
+
+    fun hasWriteSecureSettings(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_SECURE_SETTINGS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Grants `WRITE_SECURE_SETTINGS` to Omarchy Launcher via Shizuku (`IPackageManager`).
+     * Once granted, this permission persists even after rebooting the phone!
+     */
+    fun ensureWriteSecureSettings(context: Context): Boolean {
+        if (hasWriteSecureSettings(context)) return true
+        if (!isReady()) return false
+        ensureHiddenApiUnlocked()
+        runCatching {
+            val rawBinder = SystemServiceHelper.getSystemService("package") ?: return false
+            val wrapped = ShizukuBinderWrapper(rawBinder)
+            val stubClass = Class.forName("android.content.pm.IPackageManager\$Stub")
+            val ipm = stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, wrapped)
+                ?: return false
+            val grant = ipm.javaClass.getMethod(
+                "grantRuntimePermission",
+                String::class.java,
+                String::class.java,
+                Int::class.javaPrimitiveType,
+            )
+            grant.invoke(ipm, context.packageName, Manifest.permission.WRITE_SECURE_SETTINGS, currentUserId())
+        }
+        return hasWriteSecureSettings(context)
+    }
+
+    fun isHyperOsNavHidden(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, "force_fsg_nav_bar", 0) == 1
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Globally hides Xiaomi HyperOS's forced 3-button navigation bar (`force_fsg_nav_bar=1` +
+     * `hide_gesture_line=1`) so Omarchy's full-screen Edge Gestures & Workspace Overview take over!
+     */
+    fun setHyperOsNavHidden(context: Context, hidden: Boolean): Boolean {
+        if (!ensureWriteSecureSettings(context)) return false
+        return runCatching {
+            val v = if (hidden) 1 else 0
+            Settings.Global.putInt(context.contentResolver, "force_fsg_nav_bar", v)
+            Settings.Global.putInt(context.contentResolver, "hide_gesture_line", v)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun isCrispTransitionsEnabled(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.TRANSITION_ANIMATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Disables Xiaomi's stock app zoom transition (`transition_animation_scale = 0.0`)
+     * so switching between Home and apps feels instant & crisp like Hyprland.
+     */
+    fun setCrispTransitions(context: Context, enabled: Boolean): Boolean {
+        if (!ensureWriteSecureSettings(context)) return false
+        return runCatching {
+            Settings.Global.putFloat(
+                context.contentResolver,
+                Settings.Global.TRANSITION_ANIMATION_SCALE,
+                if (enabled) 0f else 1f,
+            )
             true
         }.getOrDefault(false)
     }

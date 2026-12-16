@@ -96,6 +96,8 @@ data class LauncherUiState(
     val storageUsedPercent: Int = 0,
     val isGestureServiceActive: Boolean = false,
     val isDefaultHomeApp: Boolean = true,
+    val isHyperOsNavHidden: Boolean = false,
+    val isCrispTransitions: Boolean = false,
     val showSetupWizard: Boolean = false,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val feedPosts: List<FeedPost> = emptyList(),
@@ -491,6 +493,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 showSetupWizard = true,
                 isDefaultHomeApp = isHome,
                 isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+                isHyperOsNavHidden = ShizukuTaskEngine.isHyperOsNavHidden(appContext),
+                isCrispTransitions = ShizukuTaskEngine.isCrispTransitionsEnabled(appContext),
+                shizukuStatus = ShizukuTaskEngine.getStatus(appContext),
                 isMenuOpen = false,
                 isWalkerOpen = false,
                 isWidgetsOpen = false,
@@ -506,6 +511,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun openOwnAppInfo() {
+        appRepository.openAppInfo(appContext.packageName)
+    }
+
+    fun toggleHyperOsNavHidden() {
+        val next = !ShizukuTaskEngine.isHyperOsNavHidden(appContext)
+        if (!ShizukuTaskEngine.hasWriteSecureSettings(appContext) && !ShizukuTaskEngine.isReady()) {
+            handleShizukuAction()
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = ShizukuTaskEngine.setHyperOsNavHidden(appContext, next)
+            _uiState.update { it.copy(isHyperOsNavHidden = ShizukuTaskEngine.isHyperOsNavHidden(appContext)) }
+            showToast(
+                if (ok) {
+                    if (next) "3-button bar hidden globally" else "3-button bar restored"
+                } else {
+                    "grant Shizuku first to hide 3-button bar"
+                },
+            )
+        }
+    }
+
+    fun toggleCrispTransitions() {
+        val next = !ShizukuTaskEngine.isCrispTransitionsEnabled(appContext)
+        if (!ShizukuTaskEngine.hasWriteSecureSettings(appContext) && !ShizukuTaskEngine.isReady()) {
+            handleShizukuAction()
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = ShizukuTaskEngine.setCrispTransitions(appContext, next)
+            _uiState.update { it.copy(isCrispTransitions = ShizukuTaskEngine.isCrispTransitionsEnabled(appContext)) }
+            showToast(
+                if (ok) {
+                    if (next) "crisp Hyprland transitions -> on" else "stock transitions restored"
+                } else {
+                    "grant Shizuku first for crisp transitions"
+                },
+            )
+        }
+    }
+
     fun dismissSetupWizard() {
         setupWizardDismissedThisSession = true
         _uiState.update { it.copy(showSetupWizard = false) }
@@ -515,6 +562,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val shizuku = ShizukuTaskEngine.getStatus(appContext)
         val isHome = checkIsDefaultHomeApp()
         val gesturesOn = OmarchyGestureService.isServiceRunning
+        val navHidden = ShizukuTaskEngine.isHyperOsNavHidden(appContext)
+        val crisp = ShizukuTaskEngine.isCrispTransitionsEnabled(appContext)
         _uiState.update { cur ->
             // Auto-show on first launch if Default Home isn't set yet;
             // once open, KEEP it open across Step 1 -> Step 2 -> Step 3 until the user taps Done/Skip!
@@ -526,6 +575,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             cur.copy(
                 isGestureServiceActive = gesturesOn,
                 isDefaultHomeApp = isHome,
+                isHyperOsNavHidden = navHidden,
+                isCrispTransitions = crisp,
                 showSetupWizard = keepOrAutoShow,
                 shizukuStatus = shizuku,
             )

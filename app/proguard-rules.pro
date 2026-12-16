@@ -22,6 +22,8 @@
 -dontwarn android.app.IActivityTaskManager$Stub
 -dontwarn android.app.IActivityManager
 -dontwarn android.app.IActivityManager$Stub
+-dontwarn android.content.pm.IPackageManager
+-dontwarn android.content.pm.IPackageManager$Stub
 -dontwarn android.content.pm.ParceledListSlice
 -dontwarn android.app.StatusBarManager
 

@@ -16,6 +16,10 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Granted once via Shizuku to hide Xiaomi HyperOS 3-button bar & enable crisp Hyprland transitions -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <!-- Optional: lets the launcher show notification reminders -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

@@ -764,17 +764,23 @@ fun LauncherScreen(
             )
         }
 
-        // Plug-and-Play First-Run Setup Wizard (prompts Default Launcher role on fresh install!)
+        // Plug-and-Play First-Run Setup Wizard (HyperOS-aware!)
         OmarchyOverlayMotion(visible = state.showSetupWizard) {
             OmarchySetupWizard(
                 isDefaultHome = state.isDefaultHomeApp,
                 isGestureServiceActive = state.isGestureServiceActive,
+                isHyperOsNavHidden = state.isHyperOsNavHidden,
+                isCrispTransitions = state.isCrispTransitions,
                 isNotificationAccessActive = state.isNotificationServiceConnected,
+                shizukuStatus = state.shizukuStatus,
                 onRequestDefaultHome = {
                     val act = context as? com.omarchy.launcher.MainActivity
                     if (act != null) act.requestDefaultHomeRole() else viewModel.openDefaultHomeSettings()
                 },
                 onOpenAccessibility = viewModel::openAccessibilitySettings,
+                onOpenOwnAppInfo = viewModel::openOwnAppInfo,
+                onToggleHyperOsNavHidden = viewModel::toggleHyperOsNavHidden,
+                onToggleCrispTransitions = viewModel::toggleCrispTransitions,
                 onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                 onDismiss = viewModel::dismissSetupWizard,
             )

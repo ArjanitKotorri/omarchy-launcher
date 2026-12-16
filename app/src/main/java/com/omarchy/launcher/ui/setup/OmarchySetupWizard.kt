@@ -10,16 +10,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,21 +38,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omarchy.launcher.data.ShizukuStatus
 import com.omarchy.launcher.theme.LocalOmarchyColors
 
 /**
- * Plug-and-Play First-Run Setup Wizard.
- * Appears automatically when Omarchy is not yet set as Android's Default Home Launcher so new
- * users installing the APK from GitHub can activate Default Home, Waybar/Gestures, and Notifications
- * in 3 taps without hunting through HyperOS/Android Settings.
+ * HyperOS-Aware Plug-and-Play Quick Setup Wizard.
+ * Stays open across all steps until the user taps `ENTER OMARCHY ›` / `SKIP FOR NOW`,
+ * and can be reopened anytime from `Omarchy Menu → Setup → Quick Setup Wizard`.
  */
 @Composable
 fun OmarchySetupWizard(
     isDefaultHome: Boolean,
     isGestureServiceActive: Boolean,
+    isHyperOsNavHidden: Boolean,
+    isCrispTransitions: Boolean,
     isNotificationAccessActive: Boolean,
+    shizukuStatus: ShizukuStatus,
     onRequestDefaultHome: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    onOpenOwnAppInfo: () -> Unit,
+    onToggleHyperOsNavHidden: () -> Unit,
+    onToggleCrispTransitions: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -62,20 +73,21 @@ fun OmarchySetupWizard(
                 indication = null,
                 onClick = onDismiss,
             )
-            .padding(horizontal = 20.dp, vertical = 48.dp),
+            .padding(horizontal = 18.dp, vertical = 44.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 620.dp)
                 .background(c.background.copy(alpha = 0.97f))
                 .border(1.5.dp, c.accent)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {}
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             // Header
             Row(
@@ -113,39 +125,130 @@ fun OmarchySetupWizard(
             }
 
             Text(
-                text = "Set Omarchy as your default Home launcher so apps, gestures, and Waybar work seamlessly.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Replace your stock launcher & navigation cleanly with Omarchy's Waybar, gestures, and workspaces.",
+                style = MaterialTheme.typography.bodySmall,
                 color = c.foreground.copy(alpha = 0.8f),
             )
 
             HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
 
-            SetupStepRow(
-                icon = Icons.Rounded.Home,
-                title = "1. Set as Default Launcher",
-                subtitle = "Required so Home & apps stay inside Omarchy",
-                isDone = isDefaultHome,
-                actionLabel = "SET DEFAULT ›",
-                onClick = onRequestDefaultHome,
-            )
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SetupStepRow(
+                    icon = Icons.Rounded.Home,
+                    title = "1. Default Home Launcher",
+                    subtitle = "Keeps Home & apps inside Omarchy",
+                    isDone = isDefaultHome,
+                    actionLabel = "SET DEFAULT ›",
+                    onClick = onRequestDefaultHome,
+                )
 
-            SetupStepRow(
-                icon = Icons.Rounded.Gesture,
-                title = "2. Waybar & Edge Gestures",
-                subtitle = "Enables permanent Waybar, Hyprland borders & swipes",
-                isDone = isGestureServiceActive,
-                actionLabel = "ENABLE ›",
-                onClick = onOpenAccessibility,
-            )
+                // Step 2 includes a direct HyperOS `APP INFO` shortcut for "Allow restricted settings"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (isGestureServiceActive) c.green.copy(alpha = 0.10f) else c.darkerBackground.copy(alpha = 0.85f))
+                        .border(
+                            1.dp,
+                            if (isGestureServiceActive) c.green.copy(alpha = 0.55f) else c.foreground.copy(alpha = 0.16f),
+                            RoundedCornerShape(4.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenAccessibility),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isGestureServiceActive) Icons.Rounded.CheckCircle else Icons.Rounded.Gesture,
+                            contentDescription = null,
+                            tint = if (isGestureServiceActive) c.green else c.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "2. Waybar & Edge Gestures",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.brightForeground,
+                            )
+                            Text(
+                                text = "Permanent Waybar, Hyprland borders & full-screen swipes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.foreground.copy(alpha = 0.62f),
+                            )
+                        }
+                        Text(
+                            text = if (isGestureServiceActive) "ACTIVE" else "ENABLE ›",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isGestureServiceActive) c.green else c.accent,
+                        )
+                    }
+                    if (!isGestureServiceActive) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "HyperOS locked? Tap App Info → ⋮ → Allow restricted",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = c.yellow.copy(alpha = 0.88f),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "APP INFO",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = c.cyan,
+                                modifier = Modifier
+                                    .border(0.75.dp, c.cyan.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                                    .clickable(onClick = onOpenOwnAppInfo)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
 
-            SetupStepRow(
-                icon = Icons.Rounded.Notifications,
-                title = "3. Notification Center (Optional)",
-                subtitle = "Shows unread badges & Now Playing media controls",
-                isDone = isNotificationAccessActive,
-                actionLabel = "ENABLE ›",
-                onClick = onOpenNotificationAccess,
-            )
+                SetupStepRow(
+                    icon = Icons.Rounded.VisibilityOff,
+                    title = "3. Hide Xiaomi 3-Button Bar",
+                    subtitle = if (isHyperOsNavHidden) {
+                        "Hidden globally — Omarchy gestures own the screen"
+                    } else if (shizukuStatus == ShizukuStatus.READY) {
+                        "1-tap HyperOS takeover via Shizuku (persists on reboot)"
+                    } else {
+                        "Uses Shizuku (${shizukuStatus.label}) to hide 3-button bar"
+                    },
+                    isDone = isHyperOsNavHidden,
+                    actionLabel = "HIDE BAR ›",
+                    onClick = onToggleHyperOsNavHidden,
+                )
+
+                SetupStepRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = "4. Crisp Hyprland Transitions",
+                    subtitle = "Removes Xiaomi's stock app zoom animation",
+                    isDone = isCrispTransitions,
+                    actionLabel = "ENABLE ›",
+                    onClick = onToggleCrispTransitions,
+                )
+
+                SetupStepRow(
+                    icon = Icons.Rounded.Notifications,
+                    title = "5. Notification Center (Optional)",
+                    subtitle = "Unread badges & Now Playing media controls",
+                    isDone = isNotificationAccessActive,
+                    actionLabel = "ENABLE ›",
+                    onClick = onOpenNotificationAccess,
+                )
+            }
 
             Box(
                 modifier = Modifier
