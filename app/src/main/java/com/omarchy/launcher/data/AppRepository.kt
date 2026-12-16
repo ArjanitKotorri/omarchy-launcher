@@ -52,12 +52,18 @@ class AppRepository(private val context: Context) {
                 component = ComponentName(app.packageName, app.activityName)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             }
-            val anim = ActivityOptions.makeCustomAnimation(
-                context,
-                R.anim.omarchy_slide_in_right,
-                R.anim.omarchy_slide_out_left,
-            ).toBundle()
-            context.startActivity(intent, anim)
+            val options = ShizukuTaskEngine.buildHyprlandLaunchBundle(context)
+            if (options != null) {
+                context.startActivity(intent, options)
+            } else {
+                context.startActivity(intent)
+            }
+            if (ShizukuTaskEngine.isFreeformShrinkEnabled(context) && ShizukuTaskEngine.isReady()) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                    { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, app.packageName) }.start() },
+                    220L,
+                )
+            }
             true
         }.getOrDefault(false)
     }
@@ -163,7 +169,12 @@ class AppRepository(private val context: Context) {
             if (installedBrave != null) setPackage(installedBrave)
         }
         runCatching {
-            context.startActivity(intent)
+            val options = ShizukuTaskEngine.buildHyprlandLaunchBundle(context)
+            if (options != null) {
+                context.startActivity(intent, options)
+            } else {
+                context.startActivity(intent)
+            }
             if (installedBrave != null) {
                 WorkspaceSessionManager.onAppOpened(
                     context = context,

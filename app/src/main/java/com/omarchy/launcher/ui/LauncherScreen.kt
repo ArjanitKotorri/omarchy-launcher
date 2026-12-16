@@ -771,6 +771,7 @@ fun LauncherScreen(
                 isGestureServiceActive = state.isGestureServiceActive,
                 isHyperOsNavHidden = state.isHyperOsNavHidden,
                 isCrispTransitions = state.isCrispTransitions,
+                isFreeformShrink = state.isFreeformShrink,
                 isNotificationAccessActive = state.isNotificationServiceConnected,
                 shizukuStatus = state.shizukuStatus,
                 onRequestDefaultHome = {
@@ -781,6 +782,7 @@ fun LauncherScreen(
                 onOpenOwnAppInfo = viewModel::openOwnAppInfo,
                 onToggleHyperOsNavHidden = viewModel::toggleHyperOsNavHidden,
                 onToggleCrispTransitions = viewModel::toggleCrispTransitions,
+                onToggleFreeformShrink = viewModel::toggleFreeformShrink,
                 onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
                 onDismiss = viewModel::dismissSetupWizard,
             )

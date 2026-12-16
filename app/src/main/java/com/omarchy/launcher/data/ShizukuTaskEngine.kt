@@ -2,13 +2,17 @@ package com.omarchy.launcher.data
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.omarchy.launcher.R
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -54,6 +58,7 @@ object ShizukuTaskEngine {
                     "Landroid/app/IActivityTaskManager\$Stub;",
                     "Landroid/app/IActivityManager;",
                     "Landroid/app/IActivityManager\$Stub;",
+                    "Landroid/app/ActivityOptions;",
                     "Landroid/content/pm/IPackageManager;",
                     "Landroid/content/pm/IPackageManager\$Stub;",
                     "Landroid/content/pm/ParceledListSlice;",
@@ -335,6 +340,111 @@ object ShizukuTaskEngine {
                 Settings.Global.TRANSITION_ANIMATION_SCALE,
                 if (enabled) 0f else 1f,
             )
+            true
+        }.getOrDefault(false)
+    }
+
+    // ── True Hyprland Window Shrinking (Android Freeform + setLaunchBounds — ZERO pixel clipping!) ──
+
+    fun isFreeformShrinkEnabled(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, "enable_freeform_support", 0) == 1
+        }.getOrDefault(false)
+    }
+
+    fun setFreeformShrinkEnabled(context: Context, enabled: Boolean): Boolean {
+        if (!ensureWriteSecureSettings(context)) return false
+        return runCatching {
+            val v = if (enabled) 1 else 0
+            Settings.Global.putInt(context.contentResolver, "enable_freeform_support", v)
+            Settings.Global.putInt(context.contentResolver, "force_resizable_activities", v)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Computes the exact Hyprland tiled window bounds matching `HyprlandFrameView.innerRect`
+     * so apps genuinely shrink inside the border gap instead of having their edge pixels clipped!
+     */
+    fun computeHyprlandWindowBounds(context: Context): Rect {
+        val dm = context.resources.displayMetrics
+        val density = dm.density
+        val sideGap = (8.5f * density).toInt()
+        val vertGap = (6f * density).toInt()
+        val statusResId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusPx = if (statusResId > 0) context.resources.getDimensionPixelSize(statusResId) else 0
+        val topBarPx = maxOf(statusPx, (42f * density).toInt())
+        return Rect(
+            sideGap,
+            topBarPx + vertGap,
+            dm.widthPixels - sideGap,
+            dm.heightPixels - vertGap,
+        )
+    }
+
+    /**
+     * Builds the ActivityOptions Bundle for launching an app:
+     * - When True Hyprland Window Shrink (`enable_freeform_support=1`) is enabled, launches the app
+     *   in `WINDOWING_MODE_FREEFORM (5)` shrunk cleanly to `computeHyprlandWindowBounds(context)`!
+     * - Otherwise falls back cleanly to our smooth Hyprland fade animation.
+     */
+    fun buildHyprlandLaunchBundle(context: Context): Bundle? {
+        if (isFreeformShrinkEnabled(context) && isReady()) {
+            ensureHiddenApiUnlocked()
+            val shrunk = runCatching {
+                val options = ActivityOptions.makeBasic()
+                options.launchBounds = computeHyprlandWindowBounds(context)
+                val setMode = ActivityOptions::class.java.getMethod(
+                    "setLaunchWindowingMode",
+                    Int::class.javaPrimitiveType,
+                )
+                setMode.invoke(options, 5) // WINDOWING_MODE_FREEFORM
+                options.toBundle()
+            }.getOrNull()
+            if (shrunk != null) return shrunk
+        }
+        return runCatching {
+            ActivityOptions.makeCustomAnimation(
+                context,
+                R.anim.omarchy_ws_fade_in,
+                R.anim.omarchy_ws_fade_out,
+            ).toBundle()
+        }.getOrNull()
+    }
+
+    /**
+     * Forces the target app's Freeform window to the exact Hyprland tiled bounds
+     * (`HyprlandFrameView.innerRect`) via `IActivityTaskManager.resizeTask(taskId, bounds, 0)`.
+     * Fixes Android 14/HyperOS overriding `setLaunchBounds` with a small default floating box!
+     */
+    @Suppress("DEPRECATION", "UNCHECKED_CAST")
+    fun resizePackageToHyprlandBounds(context: Context, packageName: String): Boolean {
+        if (!isFreeformShrinkEnabled(context) || !isReady()) return false
+        val atm = getActivityTaskManager() ?: return false
+        val bounds = computeHyprlandWindowBounds(context)
+        return runCatching {
+            val getMethod = atm.javaClass.getMethod(
+                "getRecentTasks",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+            val slice = getMethod.invoke(atm, 16, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
+            val tasks = if (slice != null) {
+                (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
+            } else {
+                emptyList()
+            }
+            val match = tasks.firstOrNull { extractPackageName(it) == packageName } ?: return false
+            val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) match.taskId else match.persistentId
+            if (id < 0) return false
+            val resize = atm.javaClass.getMethod(
+                "resizeTask",
+                Int::class.javaPrimitiveType,
+                Rect::class.java,
+                Int::class.javaPrimitiveType,
+            )
+            resize.invoke(atm, id, bounds, 0)
             true
         }.getOrDefault(false)
     }

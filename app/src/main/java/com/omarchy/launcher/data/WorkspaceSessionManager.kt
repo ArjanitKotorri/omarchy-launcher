@@ -361,12 +361,18 @@ object WorkspaceSessionManager {
                 launchIntent.addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
                 )
-                val fadeAnim = ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.omarchy_ws_fade_in,
-                    R.anim.omarchy_ws_fade_out,
-                ).toBundle()
-                context.startActivity(launchIntent, fadeAnim)
+                val optionsBundle = ShizukuTaskEngine.buildHyprlandLaunchBundle(context)
+                if (optionsBundle != null) {
+                    context.startActivity(launchIntent, optionsBundle)
+                } else {
+                    context.startActivity(launchIntent)
+                }
+                if (ShizukuTaskEngine.isFreeformShrinkEnabled(context) && ShizukuTaskEngine.isReady()) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, packageName) }.start() },
+                        220L,
+                    )
+                }
                 _activeAppPackage.value = packageName
                 OmarchyGestureService.notifyAppLaunched()
                 true

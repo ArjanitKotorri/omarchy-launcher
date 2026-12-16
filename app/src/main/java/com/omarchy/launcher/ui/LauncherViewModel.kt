@@ -98,6 +98,7 @@ data class LauncherUiState(
     val isDefaultHomeApp: Boolean = true,
     val isHyperOsNavHidden: Boolean = false,
     val isCrispTransitions: Boolean = false,
+    val isFreeformShrink: Boolean = false,
     val showSetupWizard: Boolean = false,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val feedPosts: List<FeedPost> = emptyList(),
@@ -495,6 +496,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isGestureServiceActive = OmarchyGestureService.isServiceRunning,
                 isHyperOsNavHidden = ShizukuTaskEngine.isHyperOsNavHidden(appContext),
                 isCrispTransitions = ShizukuTaskEngine.isCrispTransitionsEnabled(appContext),
+                isFreeformShrink = ShizukuTaskEngine.isFreeformShrinkEnabled(appContext),
                 shizukuStatus = ShizukuTaskEngine.getStatus(appContext),
                 isMenuOpen = false,
                 isWalkerOpen = false,
@@ -553,6 +555,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleFreeformShrink() {
+        val next = !ShizukuTaskEngine.isFreeformShrinkEnabled(appContext)
+        if (!ShizukuTaskEngine.hasWriteSecureSettings(appContext) && !ShizukuTaskEngine.isReady()) {
+            handleShizukuAction()
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = ShizukuTaskEngine.setFreeformShrinkEnabled(appContext, next)
+            _uiState.update { it.copy(isFreeformShrink = ShizukuTaskEngine.isFreeformShrinkEnabled(appContext)) }
+            showToast(
+                if (ok) {
+                    if (next) "true Hyprland window shrink -> on" else "window shrink -> off"
+                } else {
+                    "grant Shizuku first for window shrink"
+                },
+            )
+        }
+    }
+
     fun dismissSetupWizard() {
         setupWizardDismissedThisSession = true
         _uiState.update { it.copy(showSetupWizard = false) }
@@ -564,6 +585,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val gesturesOn = OmarchyGestureService.isServiceRunning
         val navHidden = ShizukuTaskEngine.isHyperOsNavHidden(appContext)
         val crisp = ShizukuTaskEngine.isCrispTransitionsEnabled(appContext)
+        val shrink = ShizukuTaskEngine.isFreeformShrinkEnabled(appContext)
         _uiState.update { cur ->
             // Auto-show on first launch if Default Home isn't set yet;
             // once open, KEEP it open across Step 1 -> Step 2 -> Step 3 until the user taps Done/Skip!
@@ -577,6 +599,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isDefaultHomeApp = isHome,
                 isHyperOsNavHidden = navHidden,
                 isCrispTransitions = crisp,
+                isFreeformShrink = shrink,
                 showSetupWizard = keepOrAutoShow,
                 shizukuStatus = shizuku,
             )

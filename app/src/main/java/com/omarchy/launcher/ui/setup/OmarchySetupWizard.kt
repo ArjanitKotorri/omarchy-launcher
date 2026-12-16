@@ -52,6 +52,7 @@ fun OmarchySetupWizard(
     isGestureServiceActive: Boolean,
     isHyperOsNavHidden: Boolean,
     isCrispTransitions: Boolean,
+    isFreeformShrink: Boolean = false,
     isNotificationAccessActive: Boolean,
     shizukuStatus: ShizukuStatus,
     onRequestDefaultHome: () -> Unit,
@@ -59,6 +60,7 @@ fun OmarchySetupWizard(
     onOpenOwnAppInfo: () -> Unit,
     onToggleHyperOsNavHidden: () -> Unit,
     onToggleCrispTransitions: () -> Unit,
+    onToggleFreeformShrink: () -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -233,7 +235,16 @@ fun OmarchySetupWizard(
 
                 SetupStepRow(
                     icon = Icons.Rounded.Bolt,
-                    title = "4. Crisp Hyprland Transitions",
+                    title = "4. True Hyprland Window Shrink",
+                    subtitle = "Shrinks apps cleanly inside the border gap (zero clipped pixels)",
+                    isDone = isFreeformShrink,
+                    actionLabel = "ENABLE ›",
+                    onClick = onToggleFreeformShrink,
+                )
+
+                SetupStepRow(
+                    icon = Icons.Rounded.Bolt,
+                    title = "5. Crisp Hyprland Transitions",
                     subtitle = "Removes Xiaomi's stock app zoom animation",
                     isDone = isCrispTransitions,
                     actionLabel = "ENABLE ›",
@@ -242,7 +253,7 @@ fun OmarchySetupWizard(
 
                 SetupStepRow(
                     icon = Icons.Rounded.Notifications,
-                    title = "5. Notification Center (Optional)",
+                    title = "6. Notification Center (Optional)",
                     subtitle = "Unread badges & Now Playing media controls",
                     isDone = isNotificationAccessActive,
                     actionLabel = "ENABLE ›",
