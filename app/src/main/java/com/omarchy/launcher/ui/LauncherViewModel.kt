@@ -605,6 +605,79 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * One-shot, zero-battery-drain current location lookup (uses coarse Wi-Fi/cell location
+     * or last known fix; never starts background GPS tracking!).
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun detectCurrentLocationWeather() {
+        val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+            appContext,
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasCoarse && !hasFine) {
+            showToast("location permission required")
+            return
+        }
+
+        val lm = appContext.getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager
+        if (lm == null) {
+            showToast("location unavailable")
+            return
+        }
+
+        _uiState.update { it.copy(isLoadingWeather = true) }
+
+        fun applyLocation(loc: android.location.Location?) {
+            if (loc == null) {
+                _uiState.update { it.copy(isLoadingWeather = false) }
+                showToast("turn on device location & retry")
+                return
+            }
+            viewModelScope.launch {
+                val city = weatherRepository.reverseGeocode(loc.latitude, loc.longitude)
+                preferencesStore.addWeatherCity(city)
+                preferencesStore.setActiveWeatherCity(city.id)
+                _uiState.update { it.copy(weatherSearchResults = emptyList()) }
+                showToast("location -> ${city.name}")
+            }
+        }
+
+        val cached = listOfNotNull(
+            runCatching { lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER) }.getOrNull(),
+            runCatching { lm.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER) }.getOrNull(),
+            runCatching { lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER) }.getOrNull(),
+        ).maxByOrNull { it.time }
+
+        if (cached != null) {
+            applyLocation(cached)
+            return
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val provider = when {
+                lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) ->
+                    android.location.LocationManager.NETWORK_PROVIDER
+                lm.isProviderEnabled(android.location.LocationManager.GPS_PROVIDER) ->
+                    android.location.LocationManager.GPS_PROVIDER
+                else -> null
+            }
+            if (provider != null) {
+                runCatching {
+                    lm.getCurrentLocation(provider, null, appContext.mainExecutor) { loc ->
+                        applyLocation(loc)
+                    }
+                }.onFailure { applyLocation(null) }
+                return
+            }
+        }
+        applyLocation(null)
+    }
+
     fun removeWeatherCity(id: String) {
         viewModelScope.launch {
             preferencesStore.removeWeatherCity(id)

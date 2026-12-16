@@ -590,6 +590,7 @@ fun LauncherScreen(
                 onAddCity = viewModel::addWeatherCity,
                 onRemoveCity = viewModel::removeWeatherCity,
                 onSelectActiveCity = viewModel::selectActiveWeatherCity,
+                onDetectCurrentLocation = viewModel::detectCurrentLocationWeather,
                 onRefresh = viewModel::refreshWeather,
                 onDismiss = viewModel::closeOverlays,
             )

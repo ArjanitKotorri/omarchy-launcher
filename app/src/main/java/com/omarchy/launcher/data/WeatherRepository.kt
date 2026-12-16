@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -59,8 +60,10 @@ class WeatherRepository {
     suspend fun searchCities(query: String): List<WeatherCity> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.length < 2) return@withContext emptyList()
-        runCatching {
-            val encoded = URLEncoder.encode(clean, "UTF-8")
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+
+        // 1. Primary: Open-Meteo geocoder
+        val primary = runCatching {
             val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=6&language=en&format=json"
             val json = JSONObject(httpGet(url))
             val results = json.optJSONArray("results") ?: return@runCatching emptyList()
@@ -74,7 +77,7 @@ class WeatherRepository {
                     if (name.isNotBlank() && !lat.isNaN() && !lon.isNaN()) {
                         add(
                             WeatherCity(
-                                id = "${name.lowercase()}_${lat.roundToInt()}_${lon.roundToInt()}",
+                                id = "${name.lowercase()}_${(lat * 100).roundToInt()}_${(lon * 100).roundToInt()}",
                                 name = name,
                                 country = country,
                                 latitude = lat,
@@ -85,6 +88,73 @@ class WeatherRepository {
                 }
             }
         }.getOrDefault(emptyList())
+
+        if (primary.size >= 2) return@withContext primary
+
+        // 2. Fallback: OpenStreetMap Nominatim (finds every town/municipality like Suhareka, Kosovo!)
+        val osm = runCatching {
+            val url = "https://nominatim.openstreetmap.org/search?q=$encoded&format=json&addressdetails=1&limit=6"
+            val arr = JSONArray(httpGet(url))
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val lat = obj.optString("lat").toDoubleOrNull() ?: continue
+                    val lon = obj.optString("lon").toDoubleOrNull() ?: continue
+                    val addr = obj.optJSONObject("address")
+                    val name = addr?.optString("city")?.takeIf { it.isNotBlank() }
+                        ?: addr?.optString("town")?.takeIf { it.isNotBlank() }
+                        ?: addr?.optString("village")?.takeIf { it.isNotBlank() }
+                        ?: addr?.optString("municipality")?.takeIf { it.isNotBlank() }
+                        ?: obj.optString("name").takeIf { it.isNotBlank() }
+                        ?: obj.optString("display_name").substringBefore(',').trim()
+                    val cc = addr?.optString("country_code")?.uppercase().orEmpty()
+                    if (name.isNotBlank()) {
+                        add(
+                            WeatherCity(
+                                id = "${name.lowercase()}_${(lat * 100).roundToInt()}_${(lon * 100).roundToInt()}",
+                                name = name,
+                                country = cc,
+                                latitude = lat,
+                                longitude = lon,
+                            ),
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+
+        (primary + osm).distinctBy { "${it.name.lowercase()}_${it.country.lowercase()}" }
+    }
+
+    /** Reverse-geocodes device coordinates into a named WeatherCity (e.g. Suhareka, XK). */
+    suspend fun reverseGeocode(latitude: Double, longitude: Double): WeatherCity = withContext(Dispatchers.IO) {
+        val resolved = runCatching {
+            val url = "https://nominatim.openstreetmap.org/reverse?lat=$latitude&lon=$longitude&format=json&addressdetails=1"
+            val json = JSONObject(httpGet(url))
+            val addr = json.optJSONObject("address")
+            val name = addr?.optString("city")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("town")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("village")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("municipality")?.takeIf { it.isNotBlank() }
+                ?: addr?.optString("county")?.takeIf { it.isNotBlank() }
+                ?: "My Location"
+            val cc = addr?.optString("country_code")?.uppercase().orEmpty()
+            WeatherCity(
+                id = "loc_${(latitude * 100).roundToInt()}_${(longitude * 100).roundToInt()}",
+                name = name,
+                country = cc,
+                latitude = latitude,
+                longitude = longitude,
+            )
+        }.getOrNull()
+
+        resolved ?: WeatherCity(
+            id = "loc_${(latitude * 100).roundToInt()}_${(longitude * 100).roundToInt()}",
+            name = "My Location",
+            country = "",
+            latitude = latitude,
+            longitude = longitude,
+        )
     }
 
     private fun fetchSingleCity(city: WeatherCity): CityWeather {

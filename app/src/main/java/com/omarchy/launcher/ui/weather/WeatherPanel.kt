@@ -1,5 +1,9 @@
 package com.omarchy.launcher.ui.weather
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -39,9 +44,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.omarchy.launcher.data.CityWeather
 import com.omarchy.launcher.data.WeatherCity
 import com.omarchy.launcher.theme.LocalOmarchyColors
@@ -62,12 +69,32 @@ fun WeatherPanel(
     onAddCity: (WeatherCity) -> Unit,
     onRemoveCity: (String) -> Unit,
     onSelectActiveCity: (String) -> Unit,
+    onDetectCurrentLocation: () -> Unit = {},
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalOmarchyColors.current
+    val context = LocalContext.current
     var showAddSearch by remember { mutableStateOf(false) }
     var cityQuery by remember { mutableStateOf("") }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) onDetectCurrentLocation()
+    }
+
+    val triggerCurrentLocation: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onDetectCurrentLocation()
+        } else {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
 
     val activeWeather = remember(weatherList, activeCityId) {
         weatherList.find { it.city.id == activeCityId } ?: weatherList.firstOrNull()
@@ -128,6 +155,14 @@ fun WeatherPanel(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = "Use Current Location",
+                        tint = c.cyan,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable(onClick = triggerCurrentLocation),
+                    )
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Add City",

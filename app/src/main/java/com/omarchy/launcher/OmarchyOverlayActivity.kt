@@ -155,6 +155,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onAddCity = viewModel::addWeatherCity,
                             onRemoveCity = viewModel::removeWeatherCity,
                             onSelectActiveCity = viewModel::selectActiveWeatherCity,
+                            onDetectCurrentLocation = viewModel::detectCurrentLocationWeather,
                             onRefresh = viewModel::refreshWeather,
                             onDismiss = dismissAndClose,
                         )
