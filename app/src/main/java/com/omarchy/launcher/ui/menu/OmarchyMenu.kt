@@ -146,6 +146,7 @@ fun OmarchyMenu(
     onRemoveReminder: (String) -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenDefaultHome: () -> Unit,
+    onOpenSetupWizard: () -> Unit = {},
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
     onOpenDisplaySettings: () -> Unit,
@@ -194,6 +195,7 @@ fun OmarchyMenu(
                 add(SearchableMenuItem(Icons.Rounded.DeleteOutline, "Remove", "Uninstall Apps / Web Apps / Themes / Feeds", "remove delete uninstall hide clean apps themes webapps feeds reminders", c.red) { section = MenuSection.REMOVE; filter = "" })
                 add(SearchableMenuItem(Icons.Rounded.NotificationsNone, "New Reminder", "Reminders › >remind", "remind reminder todo note", c.accent) { onOpenWalker(">remind ") })
                 add(SearchableMenuItem(Icons.Rounded.Home, "Default Home App", "Setup › Launcher", "default home launcher set", c.cyan) { onOpenDefaultHome() })
+                add(SearchableMenuItem(Icons.Rounded.Tune, "Quick Setup Wizard", "Setup › Plug & Play", "quick setup wizard permissions default home gestures notifications", c.accent) { onOpenSetupWizard() })
                 add(SearchableMenuItem(Icons.Rounded.Bolt, "Shizuku Task Engine", "Setup › ${state.shizukuStatus.label}", "shizuku recents removeTask close apps ram silent", if (state.shizukuStatus == com.omarchy.launcher.data.ShizukuStatus.READY) c.green else c.yellow) { onShizukuAction() })
                 add(SearchableMenuItem(Icons.Rounded.Wifi, "Wi-Fi", "Setup › Network", "wifi internet network wireless", c.blue) { onOpenWifi() })
                 add(SearchableMenuItem(Icons.Rounded.Bluetooth, "Bluetooth", "Setup › Devices", "bluetooth bt headphones audio", c.magenta) { onOpenBluetooth() })
@@ -1282,6 +1284,7 @@ fun OmarchyMenu(
 
                     MenuSection.SETUP -> {
                         LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
+                            item { SleekMenuRow(MenuEntry(Icons.Rounded.Tune, "Quick Setup Wizard", subtitle = "3-step guide", accentColor = c.accent, hasSubmenu = true, onClick = onOpenSetupWizard)) }
                             item { SleekMenuRow(MenuEntry(Icons.Rounded.Home, "Default Home App", hasSubmenu = true, onClick = onOpenDefaultHome)) }
                             item {
                                 SleekMenuRow(

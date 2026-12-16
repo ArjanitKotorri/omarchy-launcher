@@ -304,6 +304,15 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 viewModel.openDefaultHomeSettings()
                                 finishCleanly()
                             },
+                            onOpenSetupWizard = {
+                                startActivity(
+                                    Intent(this@OmarchyOverlayActivity, MainActivity::class.java).apply {
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                        putExtra(MainActivity.EXTRA_OPEN_OVERLAY, MainActivity.OVERLAY_SETUP)
+                                    },
+                                )
+                                finishCleanly()
+                            },
                             onOpenWifi = {
                                 viewModel.openWifiSettings()
                                 finishCleanly()

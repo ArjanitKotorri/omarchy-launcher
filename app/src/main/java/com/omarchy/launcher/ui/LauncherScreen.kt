@@ -721,6 +721,7 @@ fun LauncherScreen(
                 onRemoveReminder = viewModel::removeReminder,
                 onOpenAccessibility = viewModel::openAccessibilitySettings,
                 onOpenDefaultHome = viewModel::openDefaultHomeSettings,
+                onOpenSetupWizard = viewModel::openSetupWizard,
                 onOpenWifi = viewModel::openWifiSettings,
                 onOpenBluetooth = viewModel::openBluetoothSettings,
                 onOpenDisplaySettings = viewModel::openDisplaySettings,

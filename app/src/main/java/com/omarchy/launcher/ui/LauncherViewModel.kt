@@ -483,6 +483,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }.getOrDefault(false)
     }
 
+    fun openSetupWizard() {
+        setupWizardDismissedThisSession = false
+        val isHome = checkIsDefaultHomeApp()
+        _uiState.update {
+            it.copy(
+                showSetupWizard = true,
+                isDefaultHomeApp = isHome,
+                isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+                isMenuOpen = false,
+                isWalkerOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+                isThemeCreatorOpen = false,
+                isCommunityThemesOpen = false,
+                isFocusSearchOpen = false,
+            )
+        }
+    }
+
     fun dismissSetupWizard() {
         setupWizardDismissedThisSession = true
         _uiState.update { it.copy(showSetupWizard = false) }
@@ -491,11 +514,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshGestureServiceStatus() {
         val shizuku = ShizukuTaskEngine.getStatus(appContext)
         val isHome = checkIsDefaultHomeApp()
-        _uiState.update {
-            it.copy(
-                isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+        val gesturesOn = OmarchyGestureService.isServiceRunning
+        _uiState.update { cur ->
+            // Auto-show on first launch if Default Home isn't set yet;
+            // once open, KEEP it open across Step 1 -> Step 2 -> Step 3 until the user taps Done/Skip!
+            val keepOrAutoShow = if (cur.showSetupWizard) {
+                true
+            } else {
+                !isHome && !setupWizardDismissedThisSession
+            }
+            cur.copy(
+                isGestureServiceActive = gesturesOn,
                 isDefaultHomeApp = isHome,
-                showSetupWizard = !isHome && !setupWizardDismissedThisSession,
+                showSetupWizard = keepOrAutoShow,
                 shizukuStatus = shizuku,
             )
         }

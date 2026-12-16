@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
             OVERLAY_WEATHER -> viewModel.openWeather()
             OVERLAY_CALENDAR -> viewModel.toggleCalendar()
             OVERLAY_NOTIFICATIONS -> viewModel.openNotifications()
+            OVERLAY_SETUP -> viewModel.openSetupWizard()
         }
     }
 
@@ -189,5 +190,6 @@ class MainActivity : ComponentActivity() {
         const val OVERLAY_CALENDAR = "calendar"
         const val OVERLAY_NOTIFICATIONS = "notifications"
         const val OVERLAY_WIDGETS = "widgets"
+        const val OVERLAY_SETUP = "setup"
     }
 }
