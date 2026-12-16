@@ -611,9 +611,13 @@ class OmarchyGestureService : AccessibilityService() {
         private var prevArrowEndX = 0f
         private var nextArrowStartX = 0f
         private var nextArrowEndX = 0f
-        private var retileStartX = -1f
-        private var retileEndX = -1f
-        private var retilePackage: String? = null
+        private var modeToggleStartX = -1f
+        private var modeToggleEndX = -1f
+        private var modeTogglePkg: String? = null
+        private var modeToggleIsExpand: Boolean = false
+        private var closeBtnStartX = -1f
+        private var closeBtnEndX = -1f
+        private var closeBtnPkg: String? = null
         private var notifStartX = 0f
         private var notifEndX = 0f
         private var weatherStartX = 0f
@@ -633,9 +637,18 @@ class OmarchyGestureService : AccessibilityService() {
                 WorkspaceSessionManager.cycleWorkspace(context, 1)
                 return
             }
-            if (retilePackage != null && x in retileStartX..retileEndX) {
-                retilePackage?.let { pkg ->
+            if (modeTogglePkg != null && x in modeToggleStartX..modeToggleEndX) {
+                val pkg = modeTogglePkg!!
+                if (modeToggleIsExpand) {
+                    WorkspaceSessionManager.popToFullscreen(context, pkg)
+                } else {
                     WorkspaceSessionManager.reTileWorkspace(context, pkg)
+                }
+                return
+            }
+            if (closeBtnPkg != null && x in closeBtnStartX..closeBtnEndX) {
+                closeBtnPkg?.let { pkg ->
+                    WorkspaceSessionManager.closeWorkspaceFromWaybar(context, pkg)
                 }
                 return
             }
@@ -835,16 +848,11 @@ class OmarchyGestureService : AccessibilityService() {
             val activeNum = if (isInThirdPartyApp) WorkspaceSessionManager.getActiveWorkspaceNumber() else activeHomePage
             val notchLeftEdge = w * 0.44f
 
-            // Subtle `‹` left cycle arrow (shown when any app is open or on N/app)
-            if (openApps.isNotEmpty() || isInThirdPartyApp) {
-                prevArrowStartX = cursorX
-                canvas.drawText("‹", cursorX + dp(1f), baseline, dimTextPaint)
-                cursorX += dp(11f)
-                prevArrowEndX = cursorX
-            } else {
-                prevArrowStartX = -1f
-                prevArrowEndX = -1f
-            }
+            prevArrowStartX = -1f
+            prevArrowEndX = -1f
+            nextArrowStartX = -1f
+            nextArrowEndX = -1f
+            cursorX += dp(4f)
 
             workspaceHitZones.clear()
 
@@ -867,9 +875,27 @@ class OmarchyGestureService : AccessibilityService() {
             }
 
             // Dynamic Open App Workspaces (`2`, `3`, `4`, ... unlimited!) with an infinite sliding window
-            // that ALWAYS keeps the active workspace number visible and highlighted!
-            val rightArrowReserve = if (openApps.isNotEmpty() || isInThirdPartyApp) dp(13f) else dp(4f)
-            val maxWsX = notchLeftEdge - rightArrowReserve
+            // that ALWAYS keeps the active workspace number visible AND reserves room for `[⛶]/[⊡]` + `[×]`.
+            val activeWsObj = openApps.find { it.number == activeNum }
+            val activePkgNow = if (isInThirdPartyApp) {
+                WorkspaceSessionManager.activeAppPackage.value ?: activeWsObj?.packageName
+            } else {
+                activeWsObj?.packageName
+            }
+            val isRealAppWs = activeNum >= 2 && activePkgNow != null && !activePkgNow.startsWith("webapp:")
+            val isCurrentlyTiled = isRealAppWs &&
+                !isInThirdPartyApp &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(activePkgNow!!)
+            val isPoppedFullscreen = isRealAppWs &&
+                isInThirdPartyApp &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow!!)
+
+            val controlsReserve = when {
+                isCurrentlyTiled || isPoppedFullscreen -> dp(56f)
+                isRealAppWs -> dp(28f)
+                else -> dp(4f)
+            }
+            val maxWsX = notchLeftEdge - controlsReserve
             val availableW = (maxWsX - cursorX).coerceAtLeast(0f)
 
             // Determine the contiguous slice of `openApps` that fits inside `availableW`
@@ -922,41 +948,58 @@ class OmarchyGestureService : AccessibilityService() {
                 cursorX += textW + dp(12f)
             }
 
-            // Subtle `›` right cycle arrow
-            if (openApps.isNotEmpty() || isInThirdPartyApp) {
-                nextArrowStartX = cursorX
-                canvas.drawText("›", cursorX + dp(1f), baseline, dimTextPaint)
-                cursorX += dp(11f)
-                nextArrowEndX = cursorX
-            } else {
-                nextArrowStartX = -1f
-                nextArrowEndX = -1f
-            }
+            // Sleek Hyprland window controls right on the Waybar whenever viewing an app workspace (>= 2):
+            //  - Tiled app -> `[⛶]` (Expand Fullscreen) + `[×]` (Close)
+            //  - Fullscreen app -> `[⊡]` (Restore Hyprland Gaps) + `[×]` (Close)
+            modeToggleStartX = -1f
+            modeToggleEndX = -1f
+            modeTogglePkg = null
+            closeBtnStartX = -1f
+            closeBtnEndX = -1f
+            closeBtnPkg = null
 
-            // Direct 1-tap `⊞` (Restore Hyprland Gaps) button right on the Waybar whenever you're
-            // inside a fullscreen app that was popped out from a tile!
-            val activePkgNow = WorkspaceSessionManager.activeAppPackage.value
-            val canReTileNow = isInThirdPartyApp &&
-                activePkgNow != null &&
-                com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow)
-            if (canReTileNow && cursorX + dp(24f) <= notchLeftEdge) {
-                val bx = cursorX + dp(4f)
-                val boxSize = dp(12.5f)
+            if ((isCurrentlyTiled || isPoppedFullscreen) && cursorX + dp(26f) <= notchLeftEdge) {
+                val bx = cursorX + dp(8f)
+                val boxSize = dp(13f)
                 val topY = centerY - boxSize / 2f
                 iconStrokePaint.color = activeAccentColor
-                iconStrokePaint.strokeWidth = dp(1.35f)
-                tempRect.set(bx, topY, bx + boxSize, topY + boxSize)
-                canvas.drawRoundRect(tempRect, dp(2f), dp(2f), iconStrokePaint)
-                // Inner tiled gap square icon
-                tempRect.set(bx + dp(3f), topY + dp(3f), bx + boxSize - dp(3f), topY + boxSize - dp(3f))
-                canvas.drawRect(tempRect, iconStrokePaint)
-                retileStartX = cursorX
-                retileEndX = bx + boxSize + dp(6f)
-                retilePackage = activePkgNow
-            } else {
-                retileStartX = -1f
-                retileEndX = -1f
-                retilePackage = null
+                iconStrokePaint.strokeWidth = dp(1.45f)
+                if (isCurrentlyTiled) {
+                    // Crisp `[⛶]` expand corners icon -> 1-tap Fullscreen
+                    val seg = dp(4f)
+                    canvas.drawLine(bx, topY, bx + seg, topY, iconStrokePaint)
+                    canvas.drawLine(bx, topY, bx, topY + seg, iconStrokePaint)
+                    canvas.drawLine(bx + boxSize - seg, topY, bx + boxSize, topY, iconStrokePaint)
+                    canvas.drawLine(bx + boxSize, topY, bx + boxSize, topY + seg, iconStrokePaint)
+                    canvas.drawLine(bx, topY + boxSize - seg, bx, topY + boxSize, iconStrokePaint)
+                    canvas.drawLine(bx, topY + boxSize, bx + seg, topY + boxSize, iconStrokePaint)
+                    canvas.drawLine(bx + boxSize - seg, topY + boxSize, bx + boxSize, topY + boxSize, iconStrokePaint)
+                    canvas.drawLine(bx + boxSize, topY + boxSize - seg, bx + boxSize, topY + boxSize, iconStrokePaint)
+                    modeToggleIsExpand = true
+                } else {
+                    // Crisp `[⊡]` nested tile icon -> 1-tap Restore Hyprland Gaps
+                    tempRect.set(bx, topY, bx + boxSize, topY + boxSize)
+                    canvas.drawRoundRect(tempRect, dp(2f), dp(2f), iconStrokePaint)
+                    tempRect.set(bx + dp(3f), topY + dp(3f), bx + boxSize - dp(3f), topY + boxSize - dp(3f))
+                    canvas.drawRect(tempRect, iconStrokePaint)
+                    modeToggleIsExpand = false
+                }
+                modeToggleStartX = cursorX
+                modeToggleEndX = bx + boxSize + dp(9f)
+                modeTogglePkg = activePkgNow
+                cursorX = modeToggleEndX
+            }
+
+            if (isRealAppWs && cursorX + dp(22f) <= notchLeftEdge) {
+                val cx = cursorX + dp(9f)
+                val r = dp(4.5f)
+                iconStrokePaint.color = activeRedColor
+                iconStrokePaint.strokeWidth = dp(1.45f)
+                canvas.drawLine(cx - r, centerY - r, cx + r, centerY + r, iconStrokePaint)
+                canvas.drawLine(cx + r, centerY - r, cx - r, centerY + r, iconStrokePaint)
+                closeBtnStartX = cursorX
+                closeBtnEndX = cx + r + dp(9f)
+                closeBtnPkg = activePkgNow
             }
 
             // 3. Right Side Status Cluster: Weather (`-4°`) + Clock (`03:26`) + Vertical Battery (`100%`)

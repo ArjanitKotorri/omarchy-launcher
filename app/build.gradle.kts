@@ -12,8 +12,8 @@ android {
         applicationId = "com.omarchy.launcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.6.7"
+        versionCode = 22
+        versionName = "0.6.8"
     }
 
     signingConfigs {

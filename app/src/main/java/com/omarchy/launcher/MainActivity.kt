@@ -150,14 +150,20 @@ class MainActivity : ComponentActivity() {
             }
         }
         OmarchyGestureService.notifyReturnedHome()
-        // Only reset activeWorkspace to Home (1) if it is NOT a live Hyprland-tiled VirtualDisplay workspace
-        val curState = viewModel.uiState.value
-        if (curState.activeWorkspace >= 2) {
-            val dyn = curState.dynamicWorkspaces.getOrNull(curState.activeWorkspace - 2)
-            val isLiveTile = dyn != null &&
-                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dyn.packageName)
-            if (!isLiveTile) {
-                viewModel.setWorkspace(1)
+        val pendingWs = com.omarchy.launcher.data.WorkspaceSessionManager.consumePendingHomeWorkspace()
+        if (pendingWs >= 0) {
+            viewModel.closeOverlays()
+            viewModel.setWorkspace(pendingWs)
+        } else {
+            // Only reset activeWorkspace to Home (1) if it is NOT a live Hyprland-tiled VirtualDisplay workspace
+            val curState = viewModel.uiState.value
+            if (curState.activeWorkspace >= 2) {
+                val dyn = curState.dynamicWorkspaces.getOrNull(curState.activeWorkspace - 2)
+                val isLiveTile = dyn != null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dyn.packageName)
+                if (!isLiveTile) {
+                    viewModel.setWorkspace(1)
+                }
             }
         }
         viewModel.refreshGestureServiceStatus()

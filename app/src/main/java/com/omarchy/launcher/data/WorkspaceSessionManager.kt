@@ -44,6 +44,15 @@ object WorkspaceSessionManager {
     @Volatile
     private var activeHomePage: Int = 1
 
+    @Volatile
+    private var pendingHomeWorkspace: Int = -1
+
+    fun consumePendingHomeWorkspace(): Int {
+        val v = pendingHomeWorkspace
+        pendingHomeWorkspace = -1
+        return v
+    }
+
     // Prevents dying-window accessibility events right after dismissing an app in Recents
     // from accidentally re-adding the just-closed app back onto the Waybar!
     private val recentlyClosedAt = mutableMapOf<String, Long>()
@@ -300,25 +309,72 @@ object WorkspaceSessionManager {
      * Hyprland VirtualDisplay tile (with 8.5dp gaps). Safe to call from MainActivity,
      * OmarchyOverlayActivity, or the persistent Waybar!
      */
+    /**
+     * Lifecycle-safe pop-out: tears down the VirtualDisplay tile and immediately launches
+     * `packageName` native fullscreen on Display 0. Safe to call directly from the Waybar!
+     */
+    fun popToFullscreen(context: Context, packageName: String) {
+        val appCtx = context.applicationContext
+        val ws = _openWorkspaces.value.find { it.packageName == packageName }
+        reTilingUntil[packageName] = SystemClock.elapsedRealtime() + 4500L
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.markNativeBypassAndRelease(packageName) {
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent != null) {
+                launchIntent.addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
+                )
+                val opts = ActivityOptions.makeBasic().apply {
+                    launchDisplayId = android.view.Display.DEFAULT_DISPLAY
+                }.toBundle()
+                runCatching { appCtx.startActivity(launchIntent, opts) }
+                _activeAppPackage.value = packageName
+                OmarchyGestureService.notifyAppLaunched()
+            } else if (ws != null) {
+                switchToWorkspaceNumber(appCtx, ws.number)
+            }
+        }
+    }
+
+    /** Lifecycle-safe close from Waybar: releases VirtualDisplay, removes OS task, returns Home. */
+    fun closeWorkspaceFromWaybar(context: Context, packageName: String) {
+        val appCtx = context.applicationContext
+        val wasThirdParty = _activeAppPackage.value == packageName
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(packageName)
+        closeWorkspace(packageName)
+        Thread {
+            if (ShizukuTaskEngine.isReady()) {
+                ShizukuTaskEngine.removeTaskForPackage(appCtx, packageName)
+            }
+        }.start()
+        if (wasThirdParty || activeHomePage >= 2) {
+            switchToWorkspaceNumber(appCtx, 1)
+        }
+    }
+
     fun reTileWorkspace(context: Context, packageName: String) {
         val appCtx = context.applicationContext
         reTilingUntil[packageName] = SystemClock.elapsedRealtime() + 4500L
         com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
         val ws = _openWorkspaces.value.find { it.packageName == packageName } ?: return
         val wsNum = ws.number
+        pendingHomeWorkspace = wsNum
+        activeHomePage = wsNum
+        _activeAppPackage.value = null
         Thread {
             if (ShizukuTaskEngine.isReady()) {
                 ShizukuTaskEngine.removeTaskForPackage(appCtx, packageName)
-                runCatching { Thread.sleep(100L) }
+                runCatching { Thread.sleep(90L) }
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                pendingHomeWorkspace = wsNum
                 activeHomePage = wsNum
                 _activeAppPackage.value = null
+                OmarchyGestureService.minimizeToHome()
                 val intent = Intent(appCtx, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, wsNum)
                 }
-                appCtx.startActivity(intent)
+                runCatching { appCtx.startActivity(intent) }
                 OmarchyGestureService.notifyReturnedHome()
                 OmarchyGestureService.updateHomePage(wsNum)
             }
@@ -334,6 +390,7 @@ object WorkspaceSessionManager {
             }
             val clamped = number.coerceIn(0, 1)
             activeHomePage = clamped
+            pendingHomeWorkspace = clamped
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, clamped)
@@ -350,7 +407,7 @@ object WorkspaceSessionManager {
                     R.anim.omarchy_ws_fade_in,
                     R.anim.omarchy_ws_fade_out,
                 ).toBundle()
-                context.startActivity(intent, fadeAnim)
+                runCatching { context.startActivity(intent, fadeAnim) }
                 OmarchyGestureService.notifyReturnedHome()
                 OmarchyGestureService.updateHomePage(clamped)
             }
@@ -373,16 +430,17 @@ object WorkspaceSessionManager {
             OmarchyGestureService.notifyAppLaunched()
         } else if (com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(target.packageName)) {
             // Switch smoothly into the live Hyprland VirtualDisplay tile right inside MainActivity!
+            pendingHomeWorkspace = number
+            activeHomePage = number
+            _activeAppPackage.value = null
             if (!com.omarchy.launcher.MainActivity.isHomeForeground) {
                 OmarchyGestureService.minimizeToHome()
             }
-            activeHomePage = number
-            _activeAppPackage.value = null
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, number)
             }
-            context.startActivity(intent)
+            runCatching { context.startActivity(intent) }
             OmarchyGestureService.notifyReturnedHome()
             OmarchyGestureService.updateHomePage(number)
         } else {
