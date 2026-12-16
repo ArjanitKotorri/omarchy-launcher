@@ -67,6 +67,7 @@ fun CommunityThemesModal(
 ) {
     val c = LocalOmarchyColors.current
     var query by remember { mutableStateOf("") }
+    var previewingEntry by remember { mutableStateOf<CommunityThemeEntry?>(null) }
 
     val filtered = remember(themes, query) {
         val q = query.trim()
@@ -247,8 +248,150 @@ fun CommunityThemesModal(
                                 entry = entry,
                                 isInstalled = entry.slug in installedSlugs,
                                 isInstalling = installingSlug == entry.slug,
-                                onView = { onViewUrl(entry.name, entry.repoUrl) },
+                                onView = { previewingEntry = entry },
                                 onInstall = { onInstallTheme(entry) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // In-App Live Theme Preview Dialog (tap VIEW or thumbnail to inspect before installing!)
+        previewingEntry?.let { entry ->
+            val isInstalled = entry.slug in installedSlugs
+            val isInstalling = installingSlug == entry.slug
+            var fullPreview by remember(entry.previewUrl) { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(entry.previewUrl) {
+                fullPreview = CommunityThemeRepository.loadPreviewBitmap(entry.previewUrl)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { previewingEntry = null },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(c.background.copy(alpha = 0.98f))
+                        .border(1.5.dp, c.accent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "THEME PREVIEW",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                                color = c.cyan,
+                            )
+                            Text(
+                                text = entry.name,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = c.brightForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close preview",
+                            tint = c.foreground,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable { previewingEntry = null },
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(c.darkerBackground)
+                            .border(1.dp, c.foreground.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (fullPreview != null) {
+                            Image(
+                                bitmap = fullPreview!!,
+                                contentDescription = entry.name,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                color = c.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = entry.repoUrl.removePrefix("https://"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.foreground.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(c.foreground.copy(alpha = 0.08f))
+                                .border(1.dp, c.foreground.copy(alpha = 0.28f))
+                                .clickable {
+                                    previewingEntry = null
+                                    onViewUrl(entry.name, entry.repoUrl)
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "GITHUB ↗",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.brightForeground,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .background(if (isInstalled) c.green.copy(alpha = 0.2f) else c.accent.copy(alpha = 0.22f))
+                                .border(1.dp, if (isInstalled) c.green else c.accent)
+                                .clickable(enabled = !isInstalling) {
+                                    previewingEntry = null
+                                    onInstallTheme(entry)
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = when {
+                                    isInstalling -> "INSTALLING..."
+                                    isInstalled -> "USE THEME"
+                                    else -> "INSTALL & APPLY"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isInstalled) c.green else c.accent,
                             )
                         }
                     }

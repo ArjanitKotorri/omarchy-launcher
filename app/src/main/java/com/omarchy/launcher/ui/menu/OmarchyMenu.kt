@@ -1,6 +1,7 @@
 package com.omarchy.launcher.ui.menu
 
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -151,11 +152,16 @@ fun OmarchyMenu(
     onOpenSoundSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSystemSettingsAction: (String) -> Unit = {},
     onRefreshApps: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalOmarchyColors.current
-    var section by remember { mutableStateOf(MenuSection.ROOT) }
+    var section by remember(state.menuInitialSection) {
+        mutableStateOf(
+            runCatching { MenuSection.valueOf(state.menuInitialSection) }.getOrDefault(MenuSection.ROOT),
+        )
+    }
     var filter by remember { mutableStateOf("") }
 
     // Quattro-style Universal Fuzzy Search Index: searches EVERY menu action, theme, web app, and installed app!
@@ -196,6 +202,29 @@ fun OmarchyMenu(
                 add(SearchableMenuItem(Icons.Rounded.BatteryStd, "Battery", "Setup › Power", "battery power saver health drain", c.green) { onOpenBatterySettings() })
                 add(SearchableMenuItem(Icons.Rounded.Refresh, "Reload Packages", "Setup › Sync", "reload refresh apps packages", c.cyan) { onRefreshApps(); onDismiss() })
                 add(SearchableMenuItem(Icons.Rounded.Settings, "Android Settings", "Setup › System", "settings android system", c.foreground) { onOpenSettings() })
+
+                // 1b. Deep Android System Settings Shortcuts (1-tap jump to any system settings screen!)
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Mobile Network & SIM", "Settings › Network", "mobile data cellular sim 5g 4g lte roaming carrier apn", c.blue) { onOpenSystemSettingsAction(Settings.ACTION_DATA_ROAMING_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Airplane Mode & Wireless", "Settings › Network", "airplane mode flight wireless hotspot tethering", c.blue) { onOpenSystemSettingsAction(Settings.ACTION_AIRPLANE_MODE_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "VPN", "Settings › Network", "vpn tunnel wireguard tailscale proxy", c.blue) { onOpenSystemSettingsAction(Settings.ACTION_VPN_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "NFC & Contactless", "Settings › Connected Devices", "nfc tap pay contactless wallet", c.cyan) { onOpenSystemSettingsAction(Settings.ACTION_NFC_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Cast / Wireless Display", "Settings › Connected Devices", "cast screen mirror chromecast miracast tv display", c.cyan) { onOpenSystemSettingsAction(Settings.ACTION_CAST_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Night Light / Reading Mode", "Settings › Display", "night light blue light eye comfort warm screen", c.yellow) { onOpenSystemSettingsAction(Settings.ACTION_NIGHT_DISPLAY_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Do Not Disturb", "Settings › Sound", "dnd do not disturb silent mute focus mode", c.magenta) { onOpenSystemSettingsAction(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Storage & Space", "Settings › System", "storage disk space memory clean files cache", c.green) { onOpenSystemSettingsAction(Settings.ACTION_INTERNAL_STORAGE_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Apps, "Manage All Apps", "Settings › Apps", "manage apps installed permissions force stop cache clear", c.accent) { onOpenSystemSettingsAction(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.BatteryStd, "Battery Optimization", "Settings › Battery", "battery optimization background unrestricted power saver", c.green) { onOpenSystemSettingsAction(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Location / GPS", "Settings › Privacy", "location gps maps tracking", c.red) { onOpenSystemSettingsAction(Settings.ACTION_LOCATION_SOURCE_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Security & Lock Screen", "Settings › Security", "security lock screen pin password pattern screen lock", c.red) { onOpenSystemSettingsAction(Settings.ACTION_SECURITY_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Privacy Dashboard", "Settings › Privacy", "privacy permissions camera mic clipboard", c.red) { onOpenSystemSettingsAction(Settings.ACTION_PRIVACY_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Fingerprint & Biometrics", "Settings › Security", "fingerprint face unlock biometric enroll", c.accent) { onOpenSystemSettingsAction(Settings.ACTION_BIOMETRIC_ENROLL) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Date & Time", "Settings › System", "date time timezone clock 24 hour", c.foreground) { onOpenSystemSettingsAction(Settings.ACTION_DATE_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Languages & Region", "Settings › System", "language locale region keyboard translate", c.foreground) { onOpenSystemSettingsAction(Settings.ACTION_LOCALE_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Keyboard & Input Method", "Settings › System", "keyboard gboard input method typing spell", c.foreground) { onOpenSystemSettingsAction(Settings.ACTION_INPUT_METHOD_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Notifications, "Notification Access", "Settings › Notifications", "notification access listener permissions", c.accent) { onOpenSystemSettingsAction(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Bolt, "Developer Options", "Settings › System", "developer options usb debugging wireless adb shizuku animation scale", c.yellow) { onOpenSystemSettingsAction(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Info, "About Phone", "Settings › System", "about phone device info model android version hyperos imei", c.cyan) { onOpenSystemSettingsAction(Settings.ACTION_DEVICE_INFO_SETTINGS) })
+                add(SearchableMenuItem(Icons.Rounded.Settings, "Accounts & Sync", "Settings › Accounts", "accounts google sync email backup", c.blue) { onOpenSystemSettingsAction(Settings.ACTION_SYNC_SETTINGS) })
 
                 // 2. All 11 Omarchy Themes directly searchable!
                 state.themes.forEach { palette ->

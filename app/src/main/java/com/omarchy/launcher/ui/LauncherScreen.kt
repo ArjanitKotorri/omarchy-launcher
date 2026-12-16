@@ -287,7 +287,7 @@ fun LauncherScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Sleek integrated Omarchy micro-strip (Live Media / Walker hint on left, Widgets pill on right)
+                // Sleek integrated Omarchy micro-strip (Now Playing pill on left only when media is active; Widgets pill on right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -296,19 +296,17 @@ fun LauncherScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val np = state.nowPlaying
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(c.background.copy(alpha = 0.56f))
-                            .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                            .clickable {
-                                if (np != null) viewModel.openNotifications() else viewModel.openSwitcher()
-                            }
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        if (np != null) {
+                    if (np != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(c.background.copy(alpha = 0.56f))
+                                .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                                .clickable { viewModel.openNotifications() }
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.MusicNote,
                                 contentDescription = "Now Playing",
@@ -325,26 +323,9 @@ fun LauncherScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Layers,
-                                contentDescription = "Tabs",
-                                tint = c.accent.copy(alpha = 0.9f),
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = if (state.dynamicWorkspaces.isNotEmpty()) {
-                                    "tabs · ${state.dynamicWorkspaces.size}"
-                                } else {
-                                    "tabs"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.6.sp,
-                                ),
-                                color = c.brightForeground.copy(alpha = 0.82f),
-                            )
                         }
+                    } else {
+                        Spacer(Modifier.width(1.dp))
                     }
 
                     Row(
@@ -642,7 +623,7 @@ fun LauncherScreen(
                 onToggleNavBar = viewModel::toggleSystemNavBar,
                 onOpenWifi = viewModel::openWifiSettings,
                 onOpenBluetooth = viewModel::openBluetoothSettings,
-                onOpenThemes = viewModel::openMenu,
+                onOpenThemes = viewModel::openThemesMenu,
                 onOpenCommunityThemes = viewModel::openCommunityThemes,
                 onDismiss = viewModel::closeOverlays,
             )
@@ -710,6 +691,7 @@ fun LauncherScreen(
                 onOpenSoundSettings = viewModel::openSoundSettings,
                 onOpenBatterySettings = viewModel::openBatterySettings,
                 onOpenSettings = viewModel::openAndroidSettings,
+                onOpenSystemSettingsAction = viewModel::openSystemSettingsAction,
                 onRefreshApps = viewModel::refreshApps,
                 onDismiss = viewModel::closeOverlays,
             )

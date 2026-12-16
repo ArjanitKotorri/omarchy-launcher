@@ -63,6 +63,7 @@ data class LauncherUiState(
     val activeWorkspace: Int = 1,
     val isWalkerOpen: Boolean = false,
     val isMenuOpen: Boolean = false,
+    val menuInitialSection: String = "ROOT",
     val isWidgetsOpen: Boolean = false,
     val isCalendarOpen: Boolean = false,
     val isDockEditorOpen: Boolean = false,
@@ -455,16 +456,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun openMenu() {
+    fun openMenu(initialSection: String = "ROOT") {
         _uiState.update {
             it.copy(
                 isMenuOpen = true,
+                menuInitialSection = initialSection,
                 isWalkerOpen = false,
                 isWidgetsOpen = false,
                 isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+                isThemeCreatorOpen = false,
+                isCommunityThemesOpen = false,
                 isGestureServiceActive = OmarchyGestureService.isServiceRunning,
             )
         }
+    }
+
+    fun openThemesMenu() = openMenu("THEMES")
+
+    fun openSystemSettingsAction(action: String) {
+        closeOverlays()
+        appRepository.openSystemSettings(action)
     }
 
     fun toggleWidgets() {

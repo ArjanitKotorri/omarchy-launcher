@@ -130,7 +130,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onToggleNavBar = viewModel::toggleSystemNavBar,
                             onOpenWifi = viewModel::openWifiSettings,
                             onOpenBluetooth = viewModel::openBluetoothSettings,
-                            onOpenThemes = viewModel::openMenu,
+                            onOpenThemes = viewModel::openThemesMenu,
                             onOpenCommunityThemes = viewModel::openCommunityThemes,
                             onDismiss = dismissAndClose,
                         )
@@ -325,6 +325,10 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             },
                             onOpenSettings = {
                                 viewModel.openAndroidSettings()
+                                finishCleanly()
+                            },
+                            onOpenSystemSettingsAction = { action ->
+                                viewModel.openSystemSettingsAction(action)
                                 finishCleanly()
                             },
                             onRefreshApps = viewModel::refreshApps,
