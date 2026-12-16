@@ -285,9 +285,10 @@ fun OmarchyMenu(
                 Box(modifier = Modifier.weight(1f)) {
                     if (filter.isEmpty()) {
                         Text(
-                            text = if (section == MenuSection.ROOT) "Search everything (apps, themes, settings)..." else section.title,
+                            text = if (section == MenuSection.ROOT) "Search..." else section.title,
                             style = MaterialTheme.typography.bodyLarge,
                             color = c.foreground.copy(alpha = 0.5f),
+                            maxLines = 1,
                         )
                     }
                     BasicTextField(
