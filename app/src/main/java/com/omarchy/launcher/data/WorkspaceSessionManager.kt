@@ -47,6 +47,7 @@ object WorkspaceSessionManager {
     // Prevents dying-window accessibility events right after dismissing an app in Recents
     // from accidentally re-adding the just-closed app back onto the Waybar!
     private val recentlyClosedAt = mutableMapOf<String, Long>()
+    private val reTilingUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val REOPEN_COOLDOWN_MS = 2500L
 
     private const val PREFS_NAME = "omarchy_workspaces"
@@ -207,7 +208,16 @@ object WorkspaceSessionManager {
      */
     fun syncFromShizuku(context: Context): Boolean {
         val liveTasks = ShizukuTaskEngine.getLiveRecentTasks(context) ?: return false
-        val webApps = _openWorkspaces.value.filter { it.webUrl != null }
+        val now = SystemClock.elapsedRealtime()
+        val livePkgs = liveTasks.mapTo(mutableSetOf()) { it.packageName }
+        // Preserve web apps, active VirtualDisplay tiles, and any app mid-transition via [⊡] reTileWorkspace!
+        val preserved = _openWorkspaces.value.filter { ws ->
+            ws.webUrl != null ||
+                (ws.packageName !in livePkgs && (
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.getDisplayId(ws.packageName) > 0 ||
+                        (reTilingUntil[ws.packageName] ?: 0L) > now
+                    ))
+        }
         val osEntries = liveTasks.map { t ->
             DynamicAppWorkspace(
                 number = 2,
@@ -215,7 +225,7 @@ object WorkspaceSessionManager {
                 label = t.label,
             )
         }
-        val merged = (osEntries + webApps).mapIndexed { idx, item ->
+        val merged = (osEntries + preserved).mapIndexed { idx, item ->
             item.copy(number = 2 + idx)
         }
         if (merged != _openWorkspaces.value) {
@@ -292,6 +302,7 @@ object WorkspaceSessionManager {
      */
     fun reTileWorkspace(context: Context, packageName: String) {
         val appCtx = context.applicationContext
+        reTilingUntil[packageName] = SystemClock.elapsedRealtime() + 4500L
         com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
         val ws = _openWorkspaces.value.find { it.packageName == packageName } ?: return
         val wsNum = ws.number
