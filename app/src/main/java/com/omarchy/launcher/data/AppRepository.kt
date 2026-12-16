@@ -65,6 +65,22 @@ class AppRepository(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    /** Explicitly launches an app fullscreen on Display 0 (used when popping out of a VirtualDisplay tile). */
+    fun launchAppOnDefaultDisplay(app: AppInfo): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(app.packageName, app.activityName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+            }
+            val opts = android.app.ActivityOptions.makeBasic().apply {
+                launchDisplayId = android.view.Display.DEFAULT_DISPLAY
+            }.toBundle()
+            context.startActivity(intent, opts)
+            true
+        }.getOrDefault(false)
+    }
+
     /** Launches an app into Xiaomi HyperOS's native Floating Window / Pop-Up (`WINDOWING_MODE_FREEFORM = 5`). */
     fun launchAppFloating(app: AppInfo): Boolean {
         return runCatching {

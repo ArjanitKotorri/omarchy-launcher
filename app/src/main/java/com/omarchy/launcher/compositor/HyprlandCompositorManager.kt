@@ -55,8 +55,26 @@ object HyprlandCompositorManager {
         Thread(r, "omarchy-compositor-io").apply { isDaemon = true }
     }
 
+    // Dedicated MAX_PRIORITY thread exclusively for 120Hz touch/key injection (never blocks on DisplayManager/ATM!)
+    private val inputExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "omarchy-compositor-input").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+    }
+
     @Volatile
     private var hiddenApiUnlocked = false
+
+    // Cached Binder proxies & Method handles -> ZERO reflection and ZERO IPC lookup per touch frame!
+    @Volatile
+    private var cachedInputManager: Any? = null
+
+    @Volatile
+    private var cachedInjectMethod: java.lang.reflect.Method? = null
+
+    @Volatile
+    private var cachedSetDisplayIdMethod: java.lang.reflect.Method? = null
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
@@ -101,13 +119,27 @@ object HyprlandCompositorManager {
     }
 
     private fun getInputManager(): Any? {
-        if (!isReady()) return null
+        if (!isReady()) {
+            cachedInputManager = null
+            return null
+        }
+        cachedInputManager?.let { return it }
         unlockHiddenApis()
         return runCatching {
             val raw = SystemServiceHelper.getSystemService("input") ?: return null
             val wrapped = ShizukuBinderWrapper(raw)
             val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
-            stub.getMethod("asInterface", IBinder::class.java).invoke(null, wrapped)
+            val im = stub.getMethod("asInterface", IBinder::class.java).invoke(null, wrapped)
+            if (im != null) {
+                cachedInputManager = im
+                val imIface = Class.forName("android.hardware.input.IInputManager")
+                cachedInjectMethod = imIface.methods.firstOrNull {
+                    it.name == "injectInputEvent" && it.parameterTypes.size == 2
+                }
+                cachedSetDisplayIdMethod = InputEvent::class.java
+                    .getMethod("setDisplayId", Int::class.javaPrimitiveType)
+            }
+            im
         }.getOrNull()
     }
 
@@ -171,6 +203,30 @@ object HyprlandCompositorManager {
 
     fun canTilePackage(packageName: String): Boolean {
         return isReady() && !shouldBypassToNativeDisplay(packageName)
+    }
+
+    /**
+     * Marks `packageName` for native Display-0 fullscreen, releases its VirtualDisplay & old task
+     * FIRST on `ioExecutor`, and ONLY AFTER release completes invokes `onReleased` on the Main thread!
+     * Eliminates the race condition where `removeTasksOnDisplay` killed the newly-launched fullscreen app.
+     */
+    fun markNativeBypassAndRelease(packageName: String, onReleased: () -> Unit) {
+        sessionNativeBypass.add(packageName)
+        val removed = sessions.remove(packageName)
+        _activeSessions.value = sessions.toMap()
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        if (removed == null) {
+            mainHandler.post(onReleased)
+            return
+        }
+        ioExecutor.execute {
+            val dm = getDisplayManager()
+            if (dm != null) {
+                releaseDisplayInternal(dm, removed)
+            }
+            // Brief settle so ActivityTaskManager finishes tearing down the virtual display before Display-0 launch
+            mainHandler.postDelayed(onReleased, 90L)
+        }
     }
 
     fun markNativeBypass(packageName: String) {
@@ -275,10 +331,21 @@ object HyprlandCompositorManager {
             }
         }
 
-        val config = VirtualDisplayConfig.Builder(safeName, w, h, dpi)
+        val configBuilder = VirtualDisplayConfig.Builder(safeName, w, h, dpi)
             .setSurface(surface)
             .setFlags(trustedFlags)
-            .build()
+        // Match the phone's high-refresh OLED (up to 120Hz) on Android 14–16 instead of capping at 60Hz!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                val displayRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    context.display?.refreshRate ?: 120f
+                } else {
+                    120f
+                }
+                configBuilder.setRequestedRefreshRate(displayRate.coerceIn(60f, 120f))
+            }
+        }
+        val config = configBuilder.build()
 
         var displayId = -1
         var createErr = ""
@@ -474,7 +541,7 @@ object HyprlandCompositorManager {
     fun injectTouch(displayId: Int, event: MotionEvent) {
         if (displayId <= 0 || !isReady()) return
         val copy = MotionEvent.obtain(event)
-        ioExecutor.execute {
+        inputExecutor.execute {
             try {
                 copy.source = InputDevice.SOURCE_TOUCHSCREEN
                 setEventDisplayId(copy, displayId)
@@ -488,7 +555,7 @@ object HyprlandCompositorManager {
     fun injectBack(packageName: String): Boolean {
         val displayId = sessions[packageName]?.displayId ?: return false
         if (!isReady()) return false
-        ioExecutor.execute {
+        inputExecutor.execute {
             val now = SystemClock.uptimeMillis()
             val down = KeyEvent(
                 now,
@@ -523,21 +590,22 @@ object HyprlandCompositorManager {
     }
 
     private fun setEventDisplayId(event: InputEvent, displayId: Int) {
-        runCatching {
+        val m = cachedSetDisplayIdMethod ?: runCatching {
             InputEvent::class.java
                 .getMethod("setDisplayId", Int::class.javaPrimitiveType)
-                .invoke(event, displayId)
-        }
+                .also { cachedSetDisplayIdMethod = it }
+        }.getOrNull() ?: return
+        runCatching { m.invoke(event, displayId) }
     }
 
     private fun injectInputEventInternal(event: InputEvent) {
         val im = getInputManager() ?: return
+        val m = cachedInjectMethod ?: return
         runCatching {
-            val imIface = Class.forName("android.hardware.input.IInputManager")
-            val m = imIface.methods.firstOrNull {
-                it.name == "injectInputEvent" && it.parameterTypes.size == 2
-            } ?: return
             m.invoke(im, event, 0) // INJECT_INPUT_EVENT_MODE_ASYNC
+        }.onFailure {
+            // Binder died -> clear cache so next touch re-acquires cleanly
+            cachedInputManager = null
         }
     }
 

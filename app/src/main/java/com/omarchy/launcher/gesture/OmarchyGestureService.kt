@@ -1033,10 +1033,9 @@ class OmarchyGestureService : AccessibilityService() {
             val h = height.toFloat()
             if (w <= 0f || h <= topBarHeight) return
 
-            // For Display-0 bypassed apps (banking / camera / FLAG_SECURE), draw a razor-thin
-            // 1.5dp neon Hyprland edge glow at the very rim so ZERO app pixels are ever clipped!
-            // (Normal apps run inside HyprlandTiledAppSurface's true VirtualDisplay with real 8.5dp gaps.)
-            val rim = dp(1.5f)
+            // For Display-0 fullscreen apps (banking / camera / popped fullscreen), draw a razor-thin
+            // 1.5dp sharp-cornered (0dp radius!) neon Hyprland edge rim so ZERO pixels are clipped or rounded!
+            val rim = dp(1f)
             innerRect.set(
                 rim,
                 topBarHeight + rim,
@@ -1044,7 +1043,7 @@ class OmarchyGestureService : AccessibilityService() {
                 h - rim,
             )
             borderPaint.strokeWidth = dp(2f)
-            canvas.drawRoundRect(innerRect, dp(10f), dp(10f), borderPaint)
+            canvas.drawRect(innerRect, borderPaint)
         }
     }
 

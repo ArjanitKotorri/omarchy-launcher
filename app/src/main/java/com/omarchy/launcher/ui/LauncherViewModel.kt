@@ -897,15 +897,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Pops a tiled VirtualDisplay workspace out to native Display 0 fullscreen (e.g. for FLAG_SECURE apps). */
     fun popWorkspaceToNativeFullscreen(packageName: String) {
-        com.omarchy.launcher.compositor.HyprlandCompositorManager.markNativeBypass(packageName)
         setWorkspace(1)
         val app = _uiState.value.apps.find { it.packageName == packageName }
-        if (app != null) {
-            appRepository.launchApp(app)
-        } else {
-            WorkspaceSessionManager.launchPackage(appContext, packageName)
+        // Wait for VirtualDisplay release & old task teardown BEFORE launching on Display 0!
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.markNativeBypassAndRelease(packageName) {
+            if (app != null) {
+                appRepository.launchAppOnDefaultDisplay(app)
+            } else {
+                WorkspaceSessionManager.launchPackage(appContext, packageName)
+            }
+            WorkspaceSessionManager.onAppOpened(appContext, packageName, app?.label, explicitLaunch = true)
+            OmarchyGestureService.notifyAppLaunched()
+            showToast("opened fullscreen")
         }
-        showToast("opened fullscreen")
     }
 
     fun closeDynamicWorkspace(packageName: String) {
