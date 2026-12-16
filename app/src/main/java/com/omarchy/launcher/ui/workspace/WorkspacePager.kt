@@ -1,5 +1,10 @@
 package com.omarchy.launcher.ui.workspace
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
@@ -307,6 +314,7 @@ private fun FeedsWorkspace(
 ) {
     val c = LocalOmarchyColors.current
     var showAddInput by remember { mutableStateOf(false) }
+    var isCollapsed by remember { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
     var selectedSourceName by remember { mutableStateOf<String?>(null) }
 
@@ -322,24 +330,32 @@ private fun FeedsWorkspace(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 14.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        FrostedPanel(
-            title = "FEEDS // NEWS & LINKS",
-            accent = c.accent,
-            modifier = Modifier.fillMaxSize(),
-            headerActions = {
+        if (isCollapsed) {
+            // Sleek collapsed single-line floating bar so the full wallpaper breathes cleanly!
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.background.copy(alpha = 0.72f))
+                    .border(1.dp, c.accent.copy(alpha = 0.55f))
+                    .clickable { isCollapsed = false }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "FEEDS // ${filteredPosts.size} POSTS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp,
+                    ),
+                    color = c.accent,
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add Feed URL",
-                        tint = c.accent,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable { showAddInput = !showAddInput },
-                    )
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh Feeds",
@@ -348,9 +364,53 @@ private fun FeedsWorkspace(
                             .size(17.dp)
                             .clickable(onClick = onRefreshFeeds),
                     )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Expand Feeds",
+                        tint = c.accent,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { isCollapsed = false },
+                    )
                 }
-            },
-        ) {
+            }
+        } else {
+            FrostedPanel(
+                title = "FEEDS // ${filteredPosts.size} POSTS",
+                accent = c.accent,
+                modifier = Modifier.fillMaxSize(),
+                headerActions = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add Feed URL",
+                            tint = c.accent,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable { showAddInput = !showAddInput },
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Feeds",
+                            tint = c.foreground.copy(alpha = 0.8f),
+                            modifier = Modifier
+                                .size(17.dp)
+                                .clickable(onClick = onRefreshFeeds),
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Collapse Feeds",
+                            tint = c.foreground.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable { isCollapsed = true },
+                        )
+                    }
+                },
+            ) {
             // Optional inline Add Feed URL bar
             if (showAddInput) {
                 Row(
@@ -543,6 +603,7 @@ private fun FeedsWorkspace(
                     }
                 }
             }
+        }
         }
     }
 }

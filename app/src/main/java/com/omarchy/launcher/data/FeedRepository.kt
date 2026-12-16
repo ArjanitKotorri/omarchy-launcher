@@ -39,11 +39,20 @@ class FeedRepository(private val context: Context) {
 
     suspend fun fetchAllFeeds(sources: List<FeedSource>): List<FeedPost> = withContext(Dispatchers.IO) {
         coroutineScope {
-            sources.map { source ->
+            val perSource = sources.map { source ->
                 async {
                     runCatching { fetchSingleFeed(source) }.getOrDefault(emptyList())
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
+            // Interleave across sources round-robin so "All" mixes every site cleanly!
+            val maxLen = perSource.maxOfOrNull { it.size } ?: 0
+            buildList {
+                for (i in 0 until maxLen) {
+                    for (list in perSource) {
+                        if (i < list.size) add(list[i])
+                    }
+                }
+            }
         }
     }
 
@@ -91,7 +100,7 @@ class FeedRepository(private val context: Context) {
 
     private fun fetchSingleFeed(source: FeedSource): List<FeedPost> {
         val xml = httpGet(source.url)
-        return parseFeedXml(xml, source.name).take(12)
+        return parseFeedXml(xml, source.name).take(35)
     }
 
     private fun httpGet(urlString: String): String {
