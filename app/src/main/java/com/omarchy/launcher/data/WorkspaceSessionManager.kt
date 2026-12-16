@@ -287,16 +287,18 @@ object WorkspaceSessionManager {
 
     fun switchToWorkspaceNumber(context: Context, number: Int) {
         val currentNum = getActiveWorkspaceNumber()
-        if (number == currentNum) return
 
         if (number <= 1) {
+            if (number == currentNum && _activeAppPackage.value == null && com.omarchy.launcher.MainActivity.isHomeForeground) {
+                return
+            }
             val clamped = number.coerceIn(0, 1)
             activeHomePage = clamped
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, clamped)
             }
-            if (currentNum <= 1) {
+            if (currentNum <= 1 && _activeAppPackage.value == null) {
                 // Already on Home -> let Compose HorizontalPager animate smoothly without Activity flash
                 context.startActivity(intent)
             } else {
@@ -315,6 +317,10 @@ object WorkspaceSessionManager {
         }
 
         val target = _openWorkspaces.value.find { it.number == number } ?: return
+        // If we are ALREADY inside that Display-0 app (MainActivity is NOT foreground), skip redundant relaunch
+        if (_activeAppPackage.value == target.packageName && !com.omarchy.launcher.MainActivity.isHomeForeground) {
+            return
+        }
         if (target.webUrl != null) {
             OmarchyWebActivity.launch(
                 context = context,
@@ -378,11 +384,10 @@ object WorkspaceSessionManager {
                     Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED,
                 )
                 val optionsBundle = ShizukuTaskEngine.buildHyprlandLaunchBundle(context)
-                if (optionsBundle != null) {
-                    context.startActivity(launchIntent, optionsBundle)
-                } else {
-                    context.startActivity(launchIntent)
-                }
+                    ?: ActivityOptions.makeBasic().apply {
+                        launchDisplayId = android.view.Display.DEFAULT_DISPLAY
+                    }.toBundle()
+                context.startActivity(launchIntent, optionsBundle)
                 ShizukuTaskEngine.scheduleHyprlandResize(context, packageName)
                 _activeAppPackage.value = packageName
                 OmarchyGestureService.notifyAppLaunched()
