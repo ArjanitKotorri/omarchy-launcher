@@ -112,6 +112,8 @@ fun OmarchyMenu(
     onOpenDockEditor: () -> Unit,
     onToggleAppBorder: () -> Unit,
     onToggleWaybarTransparent: () -> Unit = {},
+    onOpenThemeCreator: () -> Unit = {},
+    onDeleteCustomTheme: (String) -> Unit = {},
     onOpenWidgets: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenWeather: () -> Unit,
@@ -161,6 +163,7 @@ fun OmarchyMenu(
                 add(SearchableMenuItem(Icons.Rounded.Public, "Web Search", "Trigger › ? query", "web search internet google duckduckgo", c.cyan) { onOpenWalker("?") })
                 add(SearchableMenuItem(Icons.Rounded.RssFeed, "Feeds / News", "Workspace N", "feeds news rss links articles", c.accent) { onOpenFeeds() })
                 add(SearchableMenuItem(Icons.Rounded.Tune, "Waybar Background", if (state.preferences.waybarTransparent) "Style › Transparent" else "Style › Solid", "waybar bar transparent background clear color topbar", c.accent) { onToggleWaybarTransparent(); onDismiss() })
+                add(SearchableMenuItem(Icons.Rounded.Palette, "Create Custom Theme", "Style › Theme Studio", "create custom theme own wallpaper background photo color maker studio", c.accent) { onOpenThemeCreator() })
                 add(SearchableMenuItem(Icons.Rounded.NotificationsNone, "New Reminder", "Reminders › >remind", "remind reminder todo note", c.accent) { onOpenWalker(">remind ") })
                 add(SearchableMenuItem(Icons.Rounded.Home, "Default Home App", "Setup › Launcher", "default home launcher set", c.cyan) { onOpenDefaultHome() })
                 add(SearchableMenuItem(Icons.Rounded.Wifi, "Wi-Fi", "Setup › Network", "wifi internet network wireless", c.blue) { onOpenWifi() })
@@ -646,8 +649,33 @@ fun OmarchyMenu(
                                 it.slug.contains(filter, ignoreCase = true)
                         }
                         LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(c.accent.copy(alpha = 0.12f))
+                                        .clickable { onOpenThemeCreator() }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Palette,
+                                        contentDescription = null,
+                                        tint = c.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = "+ Create Custom Theme",
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = c.accent,
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
+                            }
                             items(filteredThemes, key = { it.slug }) { palette ->
                                 val active = palette.slug == state.activePalette.slug
+                                val isCustom = palette.slug.startsWith("custom-")
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -675,6 +703,13 @@ fun OmarchyMenu(
                                             ),
                                             color = if (active) c.brightForeground else c.foreground,
                                         )
+                                        if (isCustom) {
+                                            Text(
+                                                text = "CUSTOM",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = c.accent.copy(alpha = 0.85f),
+                                            )
+                                        }
                                     }
 
                                     Row(
@@ -695,6 +730,16 @@ fun OmarchyMenu(
                                                 contentDescription = "Active",
                                                 tint = c.accent,
                                                 modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        if (isCustom) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Delete custom theme",
+                                                tint = c.red.copy(alpha = 0.85f),
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable { onDeleteCustomTheme(palette.slug) },
                                             )
                                         }
                                     }

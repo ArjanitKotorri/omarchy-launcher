@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.omarchy.launcher.theme.CustomThemeConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -37,6 +38,7 @@ data class LauncherPreferences(
     val webApps: List<WebAppItem> = DefaultWebApps,
     val weatherCities: List<WeatherCity> = WeatherRepository.DefaultCities,
     val activeWeatherCityId: String = WeatherRepository.DefaultCities.first().id,
+    val customThemes: List<CustomThemeConfig> = emptyList(),
 )
 
 val DefaultWebApps = listOf(
@@ -66,6 +68,7 @@ class PreferencesStore(private val context: Context) {
         val WEATHER_CITIES = stringPreferencesKey("weather_cities_v1")
         val HAS_CUSTOMIZED_WEATHER = booleanPreferencesKey("has_customized_weather")
         val ACTIVE_WEATHER_CITY_ID = stringPreferencesKey("active_weather_city_id")
+        val CUSTOM_THEMES = stringPreferencesKey("custom_themes_v1")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = context.omarchyDataStore.data.map { prefs ->
@@ -149,7 +152,40 @@ class PreferencesStore(private val context: Context) {
             weatherCities = parsedWeatherCities,
             activeWeatherCityId = prefs[Keys.ACTIVE_WEATHER_CITY_ID]
                 ?: parsedWeatherCities.firstOrNull()?.id.orEmpty(),
+            customThemes = prefs[Keys.CUSTOM_THEMES]
+                ?.split("\n")
+                ?.mapNotNull { CustomThemeConfig.deserialize(it) }
+                .orEmpty(),
         )
+    }
+
+    suspend fun saveCustomTheme(theme: CustomThemeConfig) {
+        context.omarchyDataStore.edit { prefs ->
+            val current = prefs[Keys.CUSTOM_THEMES]
+                ?.split("\n")
+                ?.mapNotNull { CustomThemeConfig.deserialize(it) }
+                .orEmpty()
+                .filterNot { it.slug == theme.slug }
+            val updated = listOf(theme) + current
+            prefs[Keys.CUSTOM_THEMES] = updated.joinToString("\n") { it.serialize() }
+            prefs[Keys.THEME_SLUG] = theme.slug
+            prefs[Keys.BG_INDEX] = 0
+        }
+    }
+
+    suspend fun removeCustomTheme(slug: String) {
+        context.omarchyDataStore.edit { prefs ->
+            val updated = prefs[Keys.CUSTOM_THEMES]
+                ?.split("\n")
+                ?.mapNotNull { CustomThemeConfig.deserialize(it) }
+                .orEmpty()
+                .filterNot { it.slug == slug }
+            prefs[Keys.CUSTOM_THEMES] = updated.joinToString("\n") { it.serialize() }
+            if (prefs[Keys.THEME_SLUG] == slug) {
+                prefs[Keys.THEME_SLUG] = "tokyo-night"
+                prefs[Keys.BG_INDEX] = 0
+            }
+        }
     }
 
     suspend fun cycleWallpaperFitMode(): WallpaperFitMode {

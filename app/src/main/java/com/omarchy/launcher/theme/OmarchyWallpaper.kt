@@ -23,6 +23,10 @@ import kotlinx.coroutines.withContext
  */
 private val wallpaperCache = LruCache<String, ImageBitmap>(6)
 
+fun clearWallpaperCache() {
+    wallpaperCache.evictAll()
+}
+
 @Composable
 fun rememberOmarchyWallpaper(themeSlug: String, bgIndex: Int): ImageBitmap? {
     val context = LocalContext.current
@@ -46,6 +50,31 @@ private suspend fun loadWallpaperAsset(
     slug: String,
     bgIndex: Int,
 ): ImageBitmap? = withContext(Dispatchers.IO) {
+    // 1. Check user's custom theme wallpapers in app internal storage FIRST!
+    val customDir = customWallpaperDir(context, slug)
+    val customFiles = customDir.listFiles()
+        ?.filter { it.isFile }
+        ?.sortedBy { it.name }
+        .orEmpty()
+    if (customFiles.isNotEmpty()) {
+        val chosen = customFiles[Math.floorMod(bgIndex, customFiles.size)]
+        val decoded = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(chosen.absolutePath, bounds)
+            var sample = 1
+            while ((bounds.outWidth / sample) > 1440 || (bounds.outHeight / sample) > 1440) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(chosen.absolutePath, opts)?.asImageBitmap()
+        }.getOrNull()
+        if (decoded != null) return@withContext decoded
+    }
+
+    // 2. Fall back to bundled Omarchy theme wallpapers in assets/wallpapers/<slug>/
     val assets = context.assets
     val folder = "wallpapers/$slug"
     val slugFiles = assets.list(folder)?.sorted().orEmpty()

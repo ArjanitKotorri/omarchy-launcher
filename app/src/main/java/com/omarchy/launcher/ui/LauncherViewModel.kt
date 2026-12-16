@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
@@ -34,8 +35,11 @@ import com.omarchy.launcher.gesture.OmarchyGestureService
 import com.omarchy.launcher.notifications.NowPlayingState
 import com.omarchy.launcher.notifications.OmarchyNotification
 import com.omarchy.launcher.notifications.OmarchyNotificationService
+import com.omarchy.launcher.theme.CustomThemeConfig
 import com.omarchy.launcher.theme.OmarchyPalette
 import com.omarchy.launcher.theme.OmarchyThemeParser
+import com.omarchy.launcher.theme.deleteCustomThemeFiles
+import com.omarchy.launcher.theme.saveCustomWallpaperUris
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +64,7 @@ data class LauncherUiState(
     val isSwitcherOpen: Boolean = false,
     val isWeatherOpen: Boolean = false,
     val isNotificationsOpen: Boolean = false,
+    val isThemeCreatorOpen: Boolean = false,
     val recentApps: List<AppInfo> = emptyList(),
     val hasUsageStatsPermission: Boolean = false,
     val weatherList: List<CityWeather> = emptyList(),
@@ -124,8 +129,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private var bundledThemes: List<OmarchyPalette> = emptyList()
+
     init {
-        val bundledThemes = OmarchyThemeParser.loadAllBundledThemes(appContext)
+        bundledThemes = OmarchyThemeParser.loadAllBundledThemes(appContext)
         _uiState.update { it.copy(themes = bundledThemes, activePalette = bundledThemes.first()) }
 
         observePreferences()
@@ -139,8 +146,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferencesStore.preferencesFlow.collect { prefs ->
                 _uiState.update { state ->
-                    val palette = state.themes.find { it.slug == prefs.themeSlug }
-                        ?: state.themes.firstOrNull()
+                    val mergedThemes = prefs.customThemes.map { it.toPalette() } + bundledThemes
+                    val palette = mergedThemes.find { it.slug == prefs.themeSlug }
+                        ?: mergedThemes.firstOrNull()
                         ?: OmarchyPalette.DefaultTokyoNight
                     OmarchyGestureService.updateAppBorderStyle(
                         accentColorArgb = palette.accent.toArgb(),
@@ -159,9 +167,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         apps = state.apps,
                         webApps = prefs.webApps,
                         hiddenPackages = prefs.hiddenPackages,
-                        themes = state.themes,
+                        themes = mergedThemes,
                     )
                     state.copy(
+                        themes = mergedThemes,
                         preferences = prefs,
                         activePalette = palette,
                         walkerResults = updatedResults,
@@ -635,6 +644,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun mediaNext() = OmarchyNotificationService.mediaNext()
     fun mediaPrev() = OmarchyNotificationService.mediaPrev()
 
+    fun openThemeCreator() {
+        _uiState.update {
+            it.copy(
+                isThemeCreatorOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+            )
+        }
+    }
+
+    fun saveCustomTheme(config: CustomThemeConfig, imageUris: List<Uri>) {
+        viewModelScope.launch {
+            if (imageUris.isNotEmpty()) {
+                saveCustomWallpaperUris(appContext, config.slug, imageUris)
+            }
+            preferencesStore.saveCustomTheme(config)
+            closeOverlays()
+            showToast("theme -> ${config.displayName}")
+        }
+    }
+
+    fun deleteCustomTheme(slug: String) {
+        viewModelScope.launch {
+            deleteCustomThemeFiles(appContext, slug)
+            preferencesStore.removeCustomTheme(slug)
+            showToast("custom theme removed")
+        }
+    }
+
     fun closeOverlays() {
         _uiState.update {
             it.copy(
@@ -646,6 +690,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isSwitcherOpen = false,
                 isWeatherOpen = false,
                 isNotificationsOpen = false,
+                isThemeCreatorOpen = false,
                 weatherSearchResults = emptyList(),
                 searchQuery = "",
             )

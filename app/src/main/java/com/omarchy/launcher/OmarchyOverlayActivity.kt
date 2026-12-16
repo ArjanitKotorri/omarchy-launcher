@@ -24,6 +24,7 @@ import com.omarchy.launcher.ui.OmarchyOverlayMotion
 import com.omarchy.launcher.ui.clock.ClockCalendarPopup
 import com.omarchy.launcher.ui.dock.DockEditorModal
 import com.omarchy.launcher.ui.menu.OmarchyMenu
+import com.omarchy.launcher.ui.theme.CustomThemeCreatorModal
 import com.omarchy.launcher.ui.notifications.NotificationsPanel
 import com.omarchy.launcher.ui.switcher.WindowSwitcherOverlay
 import com.omarchy.launcher.ui.walker.WalkerOverlay
@@ -177,6 +178,13 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             },
                             onDismiss = dismissAndClose,
                         )
+                        state.isThemeCreatorOpen -> CustomThemeCreatorModal(
+                            onSave = { cfg, uris ->
+                                viewModel.saveCustomTheme(cfg, uris)
+                                dismissAndClose()
+                            },
+                            onDismiss = dismissAndClose,
+                        )
                         state.isDockEditorOpen -> DockEditorModal(
                             dockApps = state.effectiveDockApps,
                             allApps = state.apps.filterNot { it.packageName in state.preferences.hiddenPackages },
@@ -221,6 +229,8 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onOpenDockEditor = viewModel::openDockEditor,
                             onToggleAppBorder = viewModel::toggleAppWindowBorder,
                             onToggleWaybarTransparent = viewModel::toggleWaybarTransparent,
+                            onOpenThemeCreator = viewModel::openThemeCreator,
+                            onDeleteCustomTheme = viewModel::deleteCustomTheme,
                             onOpenWidgets = viewModel::toggleWidgets,
                             onOpenCalendar = viewModel::toggleCalendar,
                             onOpenWeather = viewModel::openWeather,
