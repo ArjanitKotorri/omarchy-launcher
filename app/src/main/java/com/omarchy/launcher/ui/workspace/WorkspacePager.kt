@@ -80,6 +80,7 @@ fun WorkspacePager(
     onWorkspaceChanged: (Int) -> Unit,
     onSwitchToDynamicWorkspace: (Int) -> Unit,
     onCloseDynamicWorkspace: (String) -> Unit,
+    onPopToNativeFullscreen: (String) -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onTogglePin: (String) -> Unit,
     onOpenCalendar: () -> Unit,
@@ -98,16 +99,10 @@ fun WorkspacePager(
     onOpenBluetooth: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(state.activeWorkspace) {
+    LaunchedEffect(state.activeWorkspace, pagerState.pageCount) {
         if (!pagerState.isScrollInProgress && pagerState.settledPage != state.activeWorkspace) {
             val target = state.activeWorkspace.coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0))
-            // If returning from a dynamic app workspace (>= 2) back to Home (1), snap immediately
-            // so the Compose pager doesn't double-animate on top of the Activity slide transition!
-            if (pagerState.settledPage >= 2 && target == 1) {
-                pagerState.scrollToPage(target)
-            } else {
-                pagerState.animateScrollToPage(target)
-            }
+            pagerState.animateScrollToPage(target)
         }
     }
 
@@ -116,9 +111,15 @@ fun WorkspacePager(
             if (page != state.activeWorkspace) {
                 onWorkspaceChanged(page)
             }
-            // Scrolling onto any dynamic app workspace (>= 2) immediately switches straight into that app!
+            // Only auto-jump to Display 0 for non-tiled workspaces (web apps, banking/camera bypass, or Shizuku offline)
             if (page >= 2) {
-                onSwitchToDynamicWorkspace(page)
+                val dyn = state.dynamicWorkspaces.getOrNull(page - 2)
+                val isLiveTile = dyn != null &&
+                    dyn.webUrl == null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dyn.packageName)
+                if (!isLiveTile) {
+                    onSwitchToDynamicWorkspace(page)
+                }
             }
         }
     }
@@ -146,13 +147,26 @@ fun WorkspacePager(
                 val dynWs = state.dynamicWorkspaces.getOrNull(page - 2)
                 if (dynWs != null) {
                     val appInfo = state.apps.find { it.packageName == dynWs.packageName }
-                    DynamicAppWorkspacePortal(
-                        number = dynWs.number,
-                        label = dynWs.label,
-                        appInfo = appInfo,
-                        onOpen = { onSwitchToDynamicWorkspace(dynWs.number) },
-                        onClose = { onCloseDynamicWorkspace(dynWs.packageName) },
-                    )
+                    val isLiveTile = dynWs.webUrl == null &&
+                        com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dynWs.packageName)
+                    if (isLiveTile) {
+                        HyprlandTiledAppSurface(
+                            workspaceNumber = dynWs.number,
+                            packageName = dynWs.packageName,
+                            label = dynWs.label,
+                            appInfo = appInfo,
+                            onPopToNativeFullscreen = { onPopToNativeFullscreen(dynWs.packageName) },
+                            onCloseWorkspace = { onCloseDynamicWorkspace(dynWs.packageName) },
+                        )
+                    } else {
+                        DynamicAppWorkspacePortal(
+                            number = dynWs.number,
+                            label = dynWs.label,
+                            appInfo = appInfo,
+                            onOpen = { onSwitchToDynamicWorkspace(dynWs.number) },
+                            onClose = { onCloseDynamicWorkspace(dynWs.packageName) },
+                        )
+                    }
                 } else {
                     CleanDesktopWorkspace(
                         state = state,

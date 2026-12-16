@@ -104,12 +104,16 @@ fun LauncherScreen(
         pageCount = { totalWorkspacePages },
     )
 
-    // Keep the single permanent Waybar's active Home indicator (`N` vs `1`) locked to the live pager!
+    // Keep the single permanent Waybar's active workspace indicator (`N`, `1`, `2`, `3`...) locked to the live pager!
     LaunchedEffect(workspacePagerState.currentPage) {
-        if (workspacePagerState.currentPage <= 1) {
-            OmarchyGestureService.updateHomePage(workspacePagerState.currentPage)
-        }
+        OmarchyGestureService.updateHomePage(workspacePagerState.currentPage)
     }
+
+    val isViewingTiledApp = workspacePagerState.currentPage >= 2 &&
+        state.dynamicWorkspaces.getOrNull(workspacePagerState.currentPage - 2)?.let { dyn ->
+            dyn.webUrl == null &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dyn.packageName)
+        } == true
 
     // Center Home Desktop (page 1) DEAD-CENTER (0.0f) on the main subject of every wallpaper!
     // Swiping left to Feeds (N, page 0) glides smoothly left (-0.55f); swiping right to apps glides right.
@@ -258,6 +262,7 @@ fun LauncherScreen(
                 onWorkspaceChanged = viewModel::setWorkspace,
                 onSwitchToDynamicWorkspace = viewModel::switchToDynamicWorkspace,
                 onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                onPopToNativeFullscreen = viewModel::popWorkspaceToNativeFullscreen,
                 onLaunchApp = viewModel::launchApp,
                 onTogglePin = viewModel::togglePin,
                 onOpenCalendar = viewModel::toggleCalendar,
@@ -277,23 +282,25 @@ fun LauncherScreen(
                 modifier = Modifier.weight(1f),
             )
 
-            // 4. Redesigned Omarchy Quattro Command Dock (Theme-Harmonized Keycaps + Integrated Micro-Strip)
-            val dockContainerMod = if (state.preferences.showSystemNavBar) {
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            }
+            // 4. Redesigned Omarchy Quattro Command Dock — cleanly hidden on live Hyprland tiled workspaces
+            //    so the tiled Android app gets full screen height inside its rounded border!
+            if (!isViewingTiledApp) {
+                val dockContainerMod = if (state.preferences.showSystemNavBar) {
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                }
 
-            Column(
-                modifier = dockContainerMod,
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+                Column(
+                    modifier = dockContainerMod,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 // Sleek integrated Omarchy micro-strip (Brave Focus Search on left, Widgets pill on right)
                 Row(
                     modifier = Modifier
@@ -547,6 +554,7 @@ fun LauncherScreen(
                         }
                     }
                 }
+            }
             }
         }
 

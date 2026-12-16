@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: LauncherViewModel by viewModels()
 
     private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.ensureBound()
         viewModel.refreshGestureServiceStatus()
     }
 
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.omarchy.launcher.data.WorkspaceSessionManager.init(this)
         com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.ensureBound()
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -92,6 +94,14 @@ class MainActivity : ComponentActivity() {
                     val s = viewModel.uiState.value
                     when {
                         s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen || s.isFocusSearchOpen -> viewModel.closeOverlays()
+                        s.activeWorkspace >= 2 -> {
+                            val dyn = s.dynamicWorkspaces.getOrNull(s.activeWorkspace - 2)
+                            if (dyn != null && com.omarchy.launcher.compositor.HyprlandCompositorManager.injectBack(dyn.packageName)) {
+                                // Forwarded Back straight into the live Hyprland-tiled VirtualDisplay app!
+                            } else {
+                                viewModel.setWorkspace(1)
+                            }
+                        }
                         s.activeWorkspace != 1 -> viewModel.setWorkspace(1)
                     }
                 }
@@ -125,6 +135,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isHomeForeground = true
         com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.ensureBound()
         // Re-assert HyperOS 3.0 gestural navbar overlay on a background thread (0% idle overhead)
         Thread { com.omarchy.launcher.data.ShizukuTaskEngine.ensureHyperOsGesturesActive(applicationContext) }.start()
         // Auto-migrate legacy global `immersive.status=*` so MainActivity is never letterboxed at the cutout
@@ -139,9 +150,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         OmarchyGestureService.notifyReturnedHome()
-        // If returning from a dynamic app workspace (>= 2), land cleanly back on Home Desktop (1)
-        if (viewModel.uiState.value.activeWorkspace >= 2) {
-            viewModel.setWorkspace(1)
+        // Only reset activeWorkspace to Home (1) if it is NOT a live Hyprland-tiled VirtualDisplay workspace
+        val curState = viewModel.uiState.value
+        if (curState.activeWorkspace >= 2) {
+            val dyn = curState.dynamicWorkspaces.getOrNull(curState.activeWorkspace - 2)
+            val isLiveTile = dyn != null &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dyn.packageName)
+            if (!isLiveTile) {
+                viewModel.setWorkspace(1)
+            }
         }
         viewModel.refreshGestureServiceStatus()
         val s = viewModel.uiState.value
@@ -179,7 +196,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOverlayIntent(intent: Intent?) {
         val wsIndex = intent?.getIntExtra(EXTRA_WORKSPACE_INDEX, -1) ?: -1
-        if (wsIndex in 0..1) {
+        if (wsIndex >= 0) {
             viewModel.closeOverlays()
             viewModel.setWorkspace(wsIndex)
         }

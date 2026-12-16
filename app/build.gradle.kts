@@ -12,8 +12,8 @@ android {
         applicationId = "com.omarchy.launcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.5.8"
+        versionCode = 14
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -57,6 +57,8 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
+        buildConfig = true
     }
 }
 

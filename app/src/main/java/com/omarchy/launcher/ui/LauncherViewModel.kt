@@ -883,12 +883,40 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun switchToDynamicWorkspace(number: Int) {
-        WorkspaceSessionManager.switchToWorkspaceNumber(appContext, number)
+        val target = WorkspaceSessionManager.openWorkspaces.value.find { it.number == number }
+        if (target != null &&
+            target.webUrl == null &&
+            com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(target.packageName)
+        ) {
+            closeOverlays()
+            setWorkspace(number)
+        } else {
+            WorkspaceSessionManager.switchToWorkspaceNumber(appContext, number)
+        }
+    }
+
+    /** Pops a tiled VirtualDisplay workspace out to native Display 0 fullscreen (e.g. for FLAG_SECURE apps). */
+    fun popWorkspaceToNativeFullscreen(packageName: String) {
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.markNativeBypass(packageName)
+        setWorkspace(1)
+        val app = _uiState.value.apps.find { it.packageName == packageName }
+        if (app != null) {
+            appRepository.launchApp(app)
+        } else {
+            WorkspaceSessionManager.launchPackage(appContext, packageName)
+        }
+        showToast("opened fullscreen")
     }
 
     fun closeDynamicWorkspace(packageName: String) {
         val ws = WorkspaceSessionManager.openWorkspaces.value.find { it.packageName == packageName }
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(packageName)
         WorkspaceSessionManager.closeWorkspace(packageName)
+        // If we were viewing the closed tiled workspace, return smoothly to Home (1)
+        val newMax = 1 + WorkspaceSessionManager.openWorkspaces.value.size
+        if (_uiState.value.activeWorkspace > newMax || (ws != null && _uiState.value.activeWorkspace == ws.number)) {
+            setWorkspace(1)
+        }
         if (ws?.webUrl != null || packageName.startsWith("webapp:")) {
             OmarchyWebActivity.closeTaskIfOpen()
             showToast("web app closed")
@@ -907,8 +935,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun clearAllWorkspaces() {
         val pkgs = WorkspaceSessionManager.openWorkspaces.value.map { it.packageName }
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseAllSessions()
         OmarchyWebActivity.closeTaskIfOpen()
         WorkspaceSessionManager.clearAllWorkspaces()
+        setWorkspace(1)
         if (ShizukuTaskEngine.isReady()) {
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 ShizukuTaskEngine.clearAllTasks(appContext)
@@ -1235,6 +1265,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchApp(app: AppInfo) {
         closeOverlays()
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.ensureBound()
+        if (com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(app.packageName)) {
+            // Open directly inside our live hardware-accelerated Hyprland VirtualDisplay tile!
+            WorkspaceSessionManager.onAppOpened(appContext, app.packageName, app.label, explicitLaunch = true)
+            val wsNum = WorkspaceSessionManager.openWorkspaces.value
+                .find { it.packageName == app.packageName }?.number ?: 2
+            _uiState.update { it.copy(dynamicWorkspaces = WorkspaceSessionManager.openWorkspaces.value, activeWorkspace = wsNum) }
+            OmarchyGestureService.updateHomePage(wsNum)
+            return
+        }
         if (appRepository.launchApp(app)) {
             WorkspaceSessionManager.onAppOpened(appContext, app.packageName, app.label, explicitLaunch = true)
             OmarchyGestureService.notifyAppLaunched()

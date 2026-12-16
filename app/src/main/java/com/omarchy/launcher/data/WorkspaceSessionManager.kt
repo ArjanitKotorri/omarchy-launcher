@@ -112,7 +112,7 @@ object WorkspaceSessionManager {
     }
 
     fun setActiveHomePage(page: Int) {
-        activeHomePage = page.coerceIn(0, 1)
+        activeHomePage = page.coerceAtLeast(0)
     }
 
     fun onAppOpened(
@@ -324,6 +324,15 @@ object WorkspaceSessionManager {
             )
             _activeAppPackage.value = target.packageName
             OmarchyGestureService.notifyAppLaunched()
+        } else if (com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(target.packageName)) {
+            // Switch smoothly into the live Hyprland VirtualDisplay tile right inside MainActivity!
+            activeHomePage = number
+            _activeAppPackage.value = null
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, number)
+            }
+            context.startActivity(intent)
         } else {
             launchPackage(context, target.packageName)
         }
@@ -346,10 +355,13 @@ object WorkspaceSessionManager {
                 return
             }
             val target = _openWorkspaces.value.find { it.number == targetNum } ?: return
-            if (target.webUrl != null || launchPackage(context, target.packageName)) {
-                if (target.webUrl != null) {
-                    switchToWorkspaceNumber(context, targetNum)
-                }
+            if (target.webUrl != null ||
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(target.packageName)
+            ) {
+                switchToWorkspaceNumber(context, targetNum)
+                return
+            }
+            if (launchPackage(context, target.packageName)) {
                 return
             } else {
                 // Target app is no longer launchable -> prune it and keep advancing!

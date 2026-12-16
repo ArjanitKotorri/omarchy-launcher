@@ -16,6 +16,10 @@
 -keep class com.omarchy.launcher.OmarchyOverlayActivity { *; }
 -keep class com.omarchy.launcher.gesture.OmarchyGestureService { *; }
 -keep class com.omarchy.launcher.notifications.OmarchyNotificationService { *; }
+-keep class com.omarchy.launcher.compositor.** { *; }
+-keep class android.hardware.display.IVirtualDisplayCallback** { *; }
+-dontwarn android.hardware.display.IDisplayManager**
+-dontwarn android.hardware.input.IInputManager**
 
 # Keep Android hidden framework classes accessed via reflection
 -dontwarn android.app.IActivityTaskManager
@@ -28,6 +32,10 @@
 -dontwarn android.content.pm.ParceledListSlice
 -dontwarn android.content.om.IOverlayManager
 -dontwarn android.content.om.IOverlayManager$Stub
+-dontwarn android.hardware.input.InputManagerGlobal
+-dontwarn android.view.IWindowManager
+-dontwarn android.view.IWindowManager$Stub
+-dontwarn android.os.ServiceManager
 -dontwarn android.app.StatusBarManager
 
 # Strip verbose debug logs in production builds

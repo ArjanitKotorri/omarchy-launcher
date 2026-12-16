@@ -266,9 +266,15 @@ class OmarchyGestureService : AccessibilityService() {
             // Leaving System Overview -> reset per-visit Recents tracker
             seenPackagesInRecents.clear()
 
-            // Only treat Home as foreground when the active focused window is NOT a third-party app!
-            // (Freeform-shrunk apps sit above MainActivity without triggering MainActivity.onPause().)
-            val thirdPartyFocused = activePkg != null && activePkg != packageName && !isSystemOverviewPackage(activePkg)
+            // Only treat Home as foreground when the active focused window is NOT a Display-0 third-party app!
+            // If the app is running inside our live Hyprland VirtualDisplay tile, MainActivity itself
+            // draws the rounded Hyprland border & wallpaper, so keep overlay chrome cleanly off.
+            val isTiledInCompositor = activePkg != null &&
+                com.omarchy.launcher.compositor.HyprlandCompositorManager.getDisplayId(activePkg) > 0
+            val thirdPartyFocused = activePkg != null &&
+                activePkg != packageName &&
+                !isSystemOverviewPackage(activePkg) &&
+                !isTiledInCompositor
             if (MainActivity.isHomeForeground && !thirdPartyFocused) {
                 isSystemOverviewOpen = false
                 isInThirdPartyApp = false
@@ -875,11 +881,11 @@ class OmarchyGestureService : AccessibilityService() {
                 emptyList()
             } else {
                 val itemWidths = openApps.map { ws ->
-                    val isCurr = isInThirdPartyApp && ws.number == activeNum
+                    val isCurr = ws.number == activeNum
                     val p = if (isCurr) accentTextPaint else dimTextPaint
                     p.measureText("${ws.number}") + dp(12f)
                 }
-                val activeIdx = openApps.indexOfFirst { isInThirdPartyApp && it.number == activeNum }
+                val activeIdx = openApps.indexOfFirst { it.number == activeNum }
                 var startIdx = if (activeIdx >= 0) activeIdx else 0
                 var endIdx = startIdx
                 var usedW = itemWidths[startIdx]
@@ -911,7 +917,7 @@ class OmarchyGestureService : AccessibilityService() {
 
             for (ws in visibleApps) {
                 val label = "${ws.number}"
-                val isCurrent = isInThirdPartyApp && ws.number == activeNum
+                val isCurrent = ws.number == activeNum
                 val paint = if (isCurrent) accentTextPaint else dimTextPaint
                 val textW = paint.measureText(label)
                 canvas.drawText(label, cursorX + dp(3f), baseline, paint)
@@ -1368,7 +1374,7 @@ class OmarchyGestureService : AccessibilityService() {
         private var activeWaybarTransparent: Boolean = true
 
         fun updateHomePage(page: Int) {
-            val clamped = page.coerceIn(0, 1)
+            val clamped = page.coerceAtLeast(0)
             activeHomePage = clamped
             WorkspaceSessionManager.setActiveHomePage(clamped)
             instance?.let { svc ->
