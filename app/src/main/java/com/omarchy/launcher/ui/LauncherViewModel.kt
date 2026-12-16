@@ -616,24 +616,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             OmarchyWebActivity.closeTaskIfOpen()
             showToast("web app closed")
         } else {
-            closeOverlays()
-            OmarchyGestureService.dismissAppFromSystemRecents(
-                appLabel = ws?.label ?: packageName.substringAfterLast('.'),
-                packageName = packageName,
-            )
-            showToast("closing ${ws?.label ?: "app"}...")
+            OmarchyGestureService.killBackgroundApp(appContext, packageName)
+            showToast("closed ${ws?.label ?: "workspace"}")
         }
     }
 
     fun clearAllWorkspaces() {
         val pkgs = WorkspaceSessionManager.openWorkspaces.value.map { it.packageName }
         OmarchyWebActivity.closeTaskIfOpen()
+        pkgs.forEach { OmarchyGestureService.killBackgroundApp(appContext, it) }
         WorkspaceSessionManager.clearAllWorkspaces()
-        closeOverlays()
-        if (pkgs.any { !it.startsWith("webapp:") }) {
-            OmarchyGestureService.clearAllFromSystemRecents(pkgs)
-        }
-        showToast("clearing all workspaces...")
+        showToast("all workspaces cleared")
     }
 
     fun openNotifications() {
