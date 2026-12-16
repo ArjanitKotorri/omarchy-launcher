@@ -125,6 +125,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isHomeForeground = true
         com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
+        // Auto-migrate legacy global `immersive.status=*` so MainActivity is never letterboxed at the cutout
+        runCatching {
+            val cur = Settings.Global.getString(contentResolver, "policy_control")
+            if (cur == "immersive.status=*") {
+                Settings.Global.putString(
+                    contentResolver,
+                    "policy_control",
+                    "immersive.status=apps,-$packageName",
+                )
+            }
+        }
         OmarchyGestureService.notifyReturnedHome()
         // If returning from a dynamic app workspace (>= 2), land cleanly back on Home Desktop (1)
         if (viewModel.uiState.value.activeWorkspace >= 2) {
@@ -182,6 +193,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applySystemBarVisibility(showNavBar: Boolean, isDarkTheme: Boolean) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+            }
+        }
+        // Clear any top cutout margin Android's DecorView may inject on LinearLayout under Freeform/immersive
+        window.decorView.post {
+            val contentParent = findViewById<android.view.View>(android.R.id.content)?.parent as? android.view.View
+            val lp = contentParent?.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            if (lp != null && lp.topMargin != 0) {
+                lp.topMargin = 0
+                contentParent.layoutParams = lp
+            }
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = !isDarkTheme
         controller.isAppearanceLightNavigationBars = !isDarkTheme

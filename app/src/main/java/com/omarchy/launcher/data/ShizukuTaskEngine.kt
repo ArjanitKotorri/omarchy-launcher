@@ -324,11 +324,12 @@ object ShizukuTaskEngine {
             val v = if (hidden) 1 else 0
             Settings.Global.putInt(context.contentResolver, "force_fsg_nav_bar", v)
             Settings.Global.putInt(context.contentResolver, "hide_gesture_line", v)
-            // Also globally suppress Android's native status bar across apps when full-screen takeover is active
+            // Globally suppress Android's native status bar in third-party apps while excluding
+            // com.omarchy.launcher itself (which hides the status bar edge-to-edge without black cutout letterbox!)
             Settings.Global.putString(
                 context.contentResolver,
                 "policy_control",
-                if (hidden) "immersive.status=*" else "",
+                if (hidden) "immersive.status=apps,-${context.packageName}" else "",
             )
             true
         }.getOrDefault(false)
