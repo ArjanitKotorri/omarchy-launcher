@@ -1033,36 +1033,18 @@ class OmarchyGestureService : AccessibilityService() {
             val h = height.toFloat()
             if (w <= 0f || h <= topBarHeight) return
 
+            // For Display-0 bypassed apps (banking / camera / FLAG_SECURE), draw a razor-thin
+            // 1.5dp neon Hyprland edge glow at the very rim so ZERO app pixels are ever clipped!
+            // (Normal apps run inside HyprlandTiledAppSurface's true VirtualDisplay with real 8.5dp gaps.)
+            val rim = dp(1.5f)
             innerRect.set(
-                sideGapSize,
-                topBarHeight + topGapSize,
-                w - sideGapSize,
-                h - bottomGapSize,
+                rim,
+                topBarHeight + rim,
+                w - rim,
+                h - rim,
             )
-
-            outerPath.reset()
-            outerPath.fillType = Path.FillType.EVEN_ODD
-            outerPath.addRect(0f, topBarHeight, w, h, Path.Direction.CW)
-            outerPath.addRoundRect(innerRect, cornerRadius, cornerRadius, Path.Direction.CW)
-
-            val bmp = wallpaper
-            if (bmp != null && !bmp.isRecycled) {
-                canvas.save()
-                canvas.clipPath(outerPath)
-                val scale = maxOf(w / bmp.width.toFloat(), h / bmp.height.toFloat())
-                val drawW = bmp.width * scale
-                val drawH = bmp.height * scale
-                val left = (w - drawW) / 2f
-                val top = (h - drawH) / 2f
-                srcRect.set(0, 0, bmp.width, bmp.height)
-                dstRect.set(left, top, left + drawW, top + drawH)
-                canvas.drawBitmap(bmp, srcRect, dstRect, bitmapPaint)
-                canvas.restore()
-            } else {
-                canvas.drawPath(outerPath, fallbackGapPaint)
-            }
-
-            canvas.drawRoundRect(innerRect, cornerRadius, cornerRadius, borderPaint)
+            borderPaint.strokeWidth = dp(2f)
+            canvas.drawRoundRect(innerRect, dp(10f), dp(10f), borderPaint)
         }
     }
 

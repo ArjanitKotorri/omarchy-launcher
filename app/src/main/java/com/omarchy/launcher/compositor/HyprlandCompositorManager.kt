@@ -165,7 +165,6 @@ object HyprlandCompositorManager {
             "com.android.phone",
             "dialer",
             "incallui",
-            "com.whatsapp",
         )
         return bypassTokens.any { lower.contains(it) }
     }
