@@ -19,14 +19,20 @@ import com.omarchy.launcher.gesture.OmarchyGestureService
 import com.omarchy.launcher.theme.OmarchyTheme
 import com.omarchy.launcher.ui.LauncherScreen
 import com.omarchy.launcher.ui.LauncherViewModel
+import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
 
+    private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+        viewModel.refreshGestureServiceStatus()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.omarchy.launcher.data.WorkspaceSessionManager.init(this)
+        runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         enableEdgeToEdge()
 
         // Allow our Omarchy Top Bar to draw cleanly edge-to-edge into the display cutout area
@@ -101,6 +107,11 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         isHomeForeground = false
+    }
+
+    override fun onDestroy() {
+        runCatching { Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

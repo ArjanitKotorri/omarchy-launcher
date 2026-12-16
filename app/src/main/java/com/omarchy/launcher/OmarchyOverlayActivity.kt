@@ -175,6 +175,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             activeWorkspaceNumber = com.omarchy.launcher.data.WorkspaceSessionManager.getActiveWorkspaceNumber(),
                             dynamicWorkspaces = state.dynamicWorkspaces,
                             allApps = state.apps,
+                            shizukuStatus = state.shizukuStatus,
                             onSelectBaseWorkspace = { idx ->
                                 com.omarchy.launcher.data.WorkspaceSessionManager.switchToWorkspaceNumber(
                                     this@OmarchyOverlayActivity,
@@ -194,6 +195,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 viewModel.clearAllWorkspaces()
                                 finishCleanly()
                             },
+                            onShizukuAction = viewModel::handleShizukuAction,
                             onOpenSystemRecents = {
                                 viewModel.openSystemRecents()
                                 finishCleanly()
@@ -273,6 +275,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             },
                             onToggleHideApp = viewModel::toggleHideApp,
                             onRemoveFeedSource = viewModel::removeFeedSource,
+                            onShizukuAction = viewModel::handleShizukuAction,
                             onOpenWidgets = viewModel::toggleWidgets,
                             onOpenCalendar = viewModel::toggleCalendar,
                             onOpenWeather = viewModel::openWeather,

@@ -201,6 +201,31 @@ object WorkspaceSessionManager {
         OmarchyGestureService.invalidateWaybar()
     }
 
+    /**
+     * Exact 1-to-1 OS sync via Shizuku (`IActivityTaskManager.getRecentTasks`).
+     * Runs on demand (never polled in background) so idle battery usage is 0%.
+     */
+    fun syncFromShizuku(context: Context): Boolean {
+        val liveTasks = ShizukuTaskEngine.getLiveRecentTasks(context) ?: return false
+        val webApps = _openWorkspaces.value.filter { it.webUrl != null }
+        val osEntries = liveTasks.map { t ->
+            DynamicAppWorkspace(
+                number = 2,
+                packageName = t.packageName,
+                label = t.label,
+            )
+        }
+        val merged = (osEntries + webApps).mapIndexed { idx, item ->
+            item.copy(number = 2 + idx)
+        }
+        if (merged != _openWorkspaces.value) {
+            _openWorkspaces.value = merged
+            persist()
+            OmarchyGestureService.invalidateWaybar()
+        }
+        return true
+    }
+
     fun webAppKey(url: String): String = "webapp:$url"
 
     fun onWebAppOpened(

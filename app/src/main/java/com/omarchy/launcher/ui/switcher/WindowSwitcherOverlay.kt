@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omarchy.launcher.data.AppInfo
 import com.omarchy.launcher.data.DynamicAppWorkspace
+import com.omarchy.launcher.data.ShizukuStatus
 import com.omarchy.launcher.data.WebAppItem
 import com.omarchy.launcher.data.WorkspaceSessionManager
 import com.omarchy.launcher.data.rememberWebAppIcon
@@ -57,10 +58,12 @@ fun WindowSwitcherOverlay(
     activeWorkspaceNumber: Int,
     dynamicWorkspaces: List<DynamicAppWorkspace>,
     allApps: List<AppInfo>,
+    shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     onSelectBaseWorkspace: (Int) -> Unit,
     onSwitchToDynamicWorkspace: (DynamicAppWorkspace) -> Unit,
     onCloseDynamicWorkspace: (String) -> Unit,
     onClearAllWorkspaces: () -> Unit,
+    onShizukuAction: () -> Unit = {},
     onOpenSystemRecents: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -321,6 +324,38 @@ fun WindowSwitcherOverlay(
                         }
                     }
                 }
+            }
+
+            // Shizuku Silent OS Task Engine status strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (shizukuStatus == ShizukuStatus.READY) c.green.copy(alpha = 0.10f) else c.yellow.copy(alpha = 0.10f),
+                    )
+                    .border(
+                        0.75.dp,
+                        if (shizukuStatus == ShizukuStatus.READY) c.green.copy(alpha = 0.45f) else c.yellow.copy(alpha = 0.45f),
+                    )
+                    .clickable(onClick = onShizukuAction)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (shizukuStatus == ShizukuStatus.READY) {
+                        "Shizuku Engine: Silent OS Close Active"
+                    } else {
+                        "Shizuku Engine: Close in System Recents"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (shizukuStatus == ShizukuStatus.READY) c.green else c.yellow,
+                )
+                Text(
+                    text = if (shizukuStatus == ShizukuStatus.READY) "SYNC" else "${shizukuStatus.label.uppercase()} ›",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (shizukuStatus == ShizukuStatus.READY) c.green else c.yellow,
+                )
             }
 
             // Bottom escape hatch to Android System Recents

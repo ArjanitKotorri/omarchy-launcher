@@ -28,6 +28,8 @@ import com.omarchy.launcher.data.FeedRepository
 import com.omarchy.launcher.data.LauncherPreferences
 import com.omarchy.launcher.data.PreferencesStore
 import com.omarchy.launcher.data.ReminderItem
+import com.omarchy.launcher.data.ShizukuStatus
+import com.omarchy.launcher.data.ShizukuTaskEngine
 import com.omarchy.launcher.data.WalkerResult
 import com.omarchy.launcher.data.WeatherCity
 import com.omarchy.launcher.data.WeatherRepository
@@ -91,6 +93,7 @@ data class LauncherUiState(
     val ramUsedPercent: Int = 0,
     val storageUsedPercent: Int = 0,
     val isGestureServiceActive: Boolean = false,
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val feedPosts: List<FeedPost> = emptyList(),
     val isLoadingFeeds: Boolean = false,
     val feedError: String? = null,
@@ -414,7 +417,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshGestureServiceStatus() {
-        _uiState.update { it.copy(isGestureServiceActive = OmarchyGestureService.isServiceRunning) }
+        val shizuku = ShizukuTaskEngine.getStatus(appContext)
+        _uiState.update {
+            it.copy(
+                isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+                shizukuStatus = shizuku,
+            )
+        }
+        if (shizuku == ShizukuStatus.READY) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                WorkspaceSessionManager.syncFromShizuku(appContext)
+            }
+        }
     }
 
     fun setWorkspace(index: Int) {
@@ -497,6 +511,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openSwitcher() {
         val hasPerm = appRepository.hasUsageStatsPermission()
+        val shizuku = ShizukuTaskEngine.getStatus(appContext)
         _uiState.update {
             it.copy(
                 isSwitcherOpen = true,
@@ -506,16 +521,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isCalendarOpen = false,
                 isDockEditorOpen = false,
                 hasUsageStatsPermission = hasPerm,
+                shizukuStatus = shizuku,
             )
         }
-        viewModelScope.launch {
-            val recents = appRepository.loadRecentApps(_uiState.value.apps)
-            _uiState.update {
-                it.copy(
-                    recentApps = recents,
-                    hasUsageStatsPermission = appRepository.hasUsageStatsPermission(),
-                )
-            }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            WorkspaceSessionManager.syncFromShizuku(appContext)
         }
     }
 
@@ -615,6 +625,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (ws?.webUrl != null || packageName.startsWith("webapp:")) {
             OmarchyWebActivity.closeTaskIfOpen()
             showToast("web app closed")
+        } else if (ShizukuTaskEngine.isReady()) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                ShizukuTaskEngine.removeTaskForPackage(appContext, packageName)
+            }
+            showToast("closed ${ws?.label ?: "app"} (os + ram)")
         } else {
             OmarchyGestureService.killBackgroundApp(appContext, packageName)
             showToast("closed ${ws?.label ?: "workspace"}")
@@ -624,9 +639,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun clearAllWorkspaces() {
         val pkgs = WorkspaceSessionManager.openWorkspaces.value.map { it.packageName }
         OmarchyWebActivity.closeTaskIfOpen()
-        pkgs.forEach { OmarchyGestureService.killBackgroundApp(appContext, it) }
         WorkspaceSessionManager.clearAllWorkspaces()
-        showToast("all workspaces cleared")
+        if (ShizukuTaskEngine.isReady()) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                ShizukuTaskEngine.clearAllTasks(appContext)
+            }
+            showToast("all apps closed (os + ram)")
+        } else {
+            pkgs.forEach { OmarchyGestureService.killBackgroundApp(appContext, it) }
+            showToast("all workspaces cleared")
+        }
+    }
+
+    fun handleShizukuAction() {
+        val status = ShizukuTaskEngine.getStatus(appContext)
+        _uiState.update { it.copy(shizukuStatus = status) }
+        when (status) {
+            ShizukuStatus.READY -> {
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    WorkspaceSessionManager.syncFromShizuku(appContext)
+                }
+                showToast("shizuku active -> tasks synced")
+            }
+            ShizukuStatus.NEEDS_PERMISSION -> {
+                ShizukuTaskEngine.requestPermission()
+            }
+            ShizukuStatus.NOT_RUNNING -> {
+                closeOverlays()
+                val launch = appContext.packageManager.getLaunchIntentForPackage(ShizukuTaskEngine.SHIZUKU_PACKAGE)
+                if (launch != null) {
+                    launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { appContext.startActivity(launch) }
+                }
+            }
+            ShizukuStatus.NOT_INSTALLED -> {
+                openWebUrl("Shizuku", "https://shizuku.rikka.app/")
+            }
+        }
     }
 
     fun openNotifications() {

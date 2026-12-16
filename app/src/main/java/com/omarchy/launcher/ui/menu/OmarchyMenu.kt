@@ -133,6 +133,7 @@ fun OmarchyMenu(
     onUninstallApp: (String) -> Unit = {},
     onToggleHideApp: (String) -> Unit = {},
     onRemoveFeedSource: (String) -> Unit = {},
+    onShizukuAction: () -> Unit = {},
     onOpenWidgets: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenWeather: () -> Unit,
@@ -187,6 +188,7 @@ fun OmarchyMenu(
                 add(SearchableMenuItem(Icons.Rounded.DeleteOutline, "Remove", "Uninstall Apps / Web Apps / Themes / Feeds", "remove delete uninstall hide clean apps themes webapps feeds reminders", c.red) { section = MenuSection.REMOVE; filter = "" })
                 add(SearchableMenuItem(Icons.Rounded.NotificationsNone, "New Reminder", "Reminders › >remind", "remind reminder todo note", c.accent) { onOpenWalker(">remind ") })
                 add(SearchableMenuItem(Icons.Rounded.Home, "Default Home App", "Setup › Launcher", "default home launcher set", c.cyan) { onOpenDefaultHome() })
+                add(SearchableMenuItem(Icons.Rounded.Bolt, "Shizuku Task Engine", "Setup › ${state.shizukuStatus.label}", "shizuku recents removeTask close apps ram silent", if (state.shizukuStatus == com.omarchy.launcher.data.ShizukuStatus.READY) c.green else c.yellow) { onShizukuAction() })
                 add(SearchableMenuItem(Icons.Rounded.Wifi, "Wi-Fi", "Setup › Network", "wifi internet network wireless", c.blue) { onOpenWifi() })
                 add(SearchableMenuItem(Icons.Rounded.Bluetooth, "Bluetooth", "Setup › Devices", "bluetooth bt headphones audio", c.magenta) { onOpenBluetooth() })
                 add(SearchableMenuItem(Icons.Rounded.Brightness6, "Display & Brightness", "Setup › Screen", "display brightness screen dark mode font", c.yellow) { onOpenDisplaySettings() })
@@ -1252,6 +1254,18 @@ fun OmarchyMenu(
                     MenuSection.SETUP -> {
                         LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
                             item { SleekMenuRow(MenuEntry(Icons.Rounded.Home, "Default Home App", hasSubmenu = true, onClick = onOpenDefaultHome)) }
+                            item {
+                                SleekMenuRow(
+                                    MenuEntry(
+                                        Icons.Rounded.Bolt,
+                                        "Shizuku Task Engine",
+                                        subtitle = state.shizukuStatus.label,
+                                        accentColor = if (state.shizukuStatus == com.omarchy.launcher.data.ShizukuStatus.READY) c.green else c.yellow,
+                                        hasSubmenu = true,
+                                        onClick = onShizukuAction,
+                                    ),
+                                )
+                            }
                             item { SleekMenuRow(MenuEntry(Icons.Rounded.Wifi, "Wi-Fi", hasSubmenu = true, onClick = onOpenWifi)) }
                             item { SleekMenuRow(MenuEntry(Icons.Rounded.Bluetooth, "Bluetooth", hasSubmenu = true, onClick = onOpenBluetooth)) }
                             item { SleekMenuRow(MenuEntry(Icons.Rounded.Brightness6, "Display & Brightness", hasSubmenu = true, onClick = onOpenDisplaySettings)) }

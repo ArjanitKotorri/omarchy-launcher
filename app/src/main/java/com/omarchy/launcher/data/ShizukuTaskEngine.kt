@@ -1,0 +1,207 @@
+package com.omarchy.launcher.data
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.IBinder
+import android.os.Process
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.SystemServiceHelper
+
+enum class ShizukuStatus(val label: String) {
+    NOT_INSTALLED("Install"),
+    NOT_RUNNING("Start Shizuku"),
+    NEEDS_PERMISSION("Grant Access"),
+    READY("Connected"),
+}
+
+data class LiveOsTask(
+    val taskId: Int,
+    val packageName: String,
+    val label: String,
+)
+
+/**
+ * Zero-overhead, battery-friendly Shizuku Task Engine.
+ *
+ * Uses direct on-demand Binder IPC (`ShizukuBinderWrapper` on Android's `activity_task` service)
+ * with ZERO background polling, ZERO wake locks, and ZERO extra processes:
+ *  - `getLiveRecentTasks()` reads the exact OS Recents task list (`IActivityTaskManager.getRecentTasks`).
+ *  - `removeTaskForPackage()` calls `IActivityTaskManager.removeTask(taskId)` to silently remove
+ *    an app from BOTH Omarchy's Waybar AND Android System Recents while freeing its RAM.
+ *  - `clearAllTasks()` silently removes every open non-launcher task from Android System Recents.
+ */
+object ShizukuTaskEngine {
+
+    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+    const val REQUEST_CODE_SHIZUKU = 9417
+
+    @Volatile
+    private var hiddenApiUnlocked = false
+
+    private fun ensureHiddenApiUnlocked() {
+        if (hiddenApiUnlocked) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                HiddenApiBypass.addHiddenApiExemptions(
+                    "Landroid/app/IActivityTaskManager;",
+                    "Landroid/app/IActivityTaskManager\$Stub;",
+                    "Landroid/app/IActivityManager;",
+                    "Landroid/app/IActivityManager\$Stub;",
+                    "Landroid/content/pm/ParceledListSlice;",
+                )
+            }
+        }
+        hiddenApiUnlocked = true
+    }
+
+    fun isShizukuInstalled(context: Context): Boolean {
+        return runCatching {
+            context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun getStatus(context: Context): ShizukuStatus {
+        if (!Shizuku.pingBinder()) {
+            return if (isShizukuInstalled(context)) {
+                ShizukuStatus.NOT_RUNNING
+            } else {
+                ShizukuStatus.NOT_INSTALLED
+            }
+        }
+        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+            ShizukuStatus.READY
+        } else {
+            ShizukuStatus.NEEDS_PERMISSION
+        }
+    }
+
+    fun isReady(): Boolean {
+        return runCatching {
+            Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+    }
+
+    fun requestPermission() {
+        runCatching {
+            if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
+                Shizuku.requestPermission(REQUEST_CODE_SHIZUKU)
+            }
+        }
+    }
+
+    private fun getActivityTaskManager(): Any? {
+        if (!isReady()) return null
+        ensureHiddenApiUnlocked()
+        return runCatching {
+            val rawBinder = SystemServiceHelper.getSystemService("activity_task") ?: return null
+            val wrapped = ShizukuBinderWrapper(rawBinder)
+            val stubClass = Class.forName("android.app.IActivityTaskManager\$Stub")
+            val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
+            asInterface.invoke(null, wrapped)
+        }.getOrNull()
+    }
+
+    private fun currentUserId(): Int = Process.myUserHandle().hashCode()
+
+    /**
+     * Reads the exact live list of open user-app tasks from Android's `IActivityTaskManager`.
+     * Returns `null` if Shizuku is not ready (caller should keep local tracking as fallback).
+     */
+    @Suppress("DEPRECATION", "UNCHECKED_CAST")
+    fun getLiveRecentTasks(context: Context): List<LiveOsTask>? {
+        val atm = getActivityTaskManager() ?: return null
+        return runCatching {
+            val method = atm.javaClass.getMethod(
+                "getRecentTasks",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+            // flags = 0 returns all active/recent tasks excluding excluded-from-recents
+            val slice = method.invoke(atm, 24, 0, currentUserId()) ?: return emptyList()
+            val listMethod = slice.javaClass.getMethod("getList")
+            val tasks = (listMethod.invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
+            val pm = context.packageManager
+
+            val seenPkgs = LinkedHashSet<String>()
+            val result = mutableListOf<LiveOsTask>()
+            for (info in tasks) {
+                val pkg = info.baseIntent?.component?.packageName
+                    ?: info.baseActivity?.packageName
+                    ?: continue
+                if (pkg == context.packageName ||
+                    pkg == "com.android.systemui" ||
+                    pkg == "com.android.launcher3" ||
+                    pkg == "com.google.android.apps.nexuslauncher" ||
+                    pkg == "com.miui.home" ||
+                    pkg == "com.mi.android.globallauncher" ||
+                    pkg == SHIZUKU_PACKAGE ||
+                    pkg.contains("permissioncontroller") ||
+                    pkg.contains("packageinstaller") ||
+                    pkg.contains("intentresolver")
+                ) {
+                    continue
+                }
+                if (pm.getLaunchIntentForPackage(pkg) == null) continue
+                if (!seenPkgs.add(pkg)) continue
+
+                val label = runCatching {
+                    val ai = pm.getApplicationInfo(pkg, 0)
+                    pm.getApplicationLabel(ai).toString()
+                }.getOrDefault(pkg.substringAfterLast('.'))
+
+                val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.taskId else info.persistentId
+                if (id >= 0) {
+                    result += LiveOsTask(taskId = id, packageName = pkg, label = label)
+                }
+            }
+            // Reverse so oldest-opened is workspace 2 and most-recently-opened is highest number (stable numbering!)
+            result.reversed()
+        }.getOrNull()
+    }
+
+    /**
+     * Silently removes the target app's task(s) from Android System Recents AND kills its
+     * background process to free RAM immediately.
+     */
+    fun removeTaskForPackage(context: Context, packageName: String): Boolean {
+        val atm = getActivityTaskManager() ?: return false
+        return runCatching {
+            val tasks = getLiveRecentTasks(context).orEmpty().filter { it.packageName == packageName }
+            val removeMethod = atm.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType)
+            var removedAny = false
+            for (t in tasks) {
+                val ok = (removeMethod.invoke(atm, t.taskId) as? Boolean) == true
+                if (ok) removedAny = true
+            }
+            // Also free background RAM immediately
+            runCatching {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                am.killBackgroundProcesses(packageName)
+            }
+            removedAny
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Silently removes ALL open non-launcher tasks from Android System Recents in one fast batch.
+     */
+    fun clearAllTasks(context: Context): Boolean {
+        val atm = getActivityTaskManager() ?: return false
+        return runCatching {
+            val tasks = getLiveRecentTasks(context).orEmpty()
+            val removeMethod = atm.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType)
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            for (t in tasks) {
+                runCatching { removeMethod.invoke(atm, t.taskId) }
+                runCatching { am.killBackgroundProcesses(t.packageName) }
+            }
+            true
+        }.getOrDefault(false)
+    }
+}

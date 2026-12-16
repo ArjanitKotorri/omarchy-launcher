@@ -556,6 +556,7 @@ fun LauncherScreen(
                 activeWorkspaceNumber = workspacePagerState.currentPage,
                 dynamicWorkspaces = state.dynamicWorkspaces,
                 allApps = state.apps,
+                shizukuStatus = state.shizukuStatus,
                 onSelectBaseWorkspace = { idx ->
                     viewModel.closeOverlays()
                     viewModel.setWorkspace(idx)
@@ -567,6 +568,7 @@ fun LauncherScreen(
                 },
                 onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
                 onClearAllWorkspaces = viewModel::clearAllWorkspaces,
+                onShizukuAction = viewModel::handleShizukuAction,
                 onOpenSystemRecents = viewModel::openSystemRecents,
                 onDismiss = viewModel::closeOverlays,
             )
@@ -682,6 +684,7 @@ fun LauncherScreen(
                 onUninstallApp = viewModel::uninstallApp,
                 onToggleHideApp = viewModel::toggleHideApp,
                 onRemoveFeedSource = viewModel::removeFeedSource,
+                onShizukuAction = viewModel::handleShizukuAction,
                 onOpenWidgets = viewModel::toggleWidgets,
                 onOpenCalendar = viewModel::toggleCalendar,
                 onOpenWeather = viewModel::openWeather,
