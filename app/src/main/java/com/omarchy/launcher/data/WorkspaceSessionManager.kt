@@ -3,6 +3,7 @@ package com.omarchy.launcher.data
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import com.omarchy.launcher.MainActivity
@@ -12,6 +13,8 @@ import com.omarchy.launcher.gesture.OmarchyGestureService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 
 @Immutable
 data class DynamicAppWorkspace(
@@ -44,7 +47,69 @@ object WorkspaceSessionManager {
     // Prevents dying-window accessibility events right after dismissing an app in Recents
     // from accidentally re-adding the just-closed app back onto the Waybar!
     private val recentlyClosedAt = mutableMapOf<String, Long>()
-    private const val REOPEN_COOLDOWN_MS = 1800L
+    private const val REOPEN_COOLDOWN_MS = 2500L
+
+    private const val PREFS_NAME = "omarchy_workspaces"
+    private const val KEY_LIST = "open_workspaces_json"
+
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val appCtx = context.applicationContext
+        val p = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = p
+        if (_openWorkspaces.value.isEmpty()) {
+            val raw = p.getString(KEY_LIST, null) ?: return
+            runCatching {
+                val arr = JSONArray(raw)
+                val restored = buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val pkg = obj.optString("pkg").takeIf { it.isNotBlank() } ?: continue
+                        val lbl = obj.optString("lbl").ifBlank { pkg.substringAfterLast('.') }
+                        val webUrl = obj.optString("url").takeIf { it.isNotBlank() }
+                        val slug = obj.optString("slug").takeIf { it.isNotBlank() }
+                        // Drop uninstalled apps on restore
+                        if (webUrl == null && appCtx.packageManager.getLaunchIntentForPackage(pkg) == null) {
+                            continue
+                        }
+                        add(
+                            DynamicAppWorkspace(
+                                number = 2 + size,
+                                packageName = pkg,
+                                label = lbl,
+                                webUrl = webUrl,
+                                themeSlug = slug,
+                            ),
+                        )
+                    }
+                }
+                if (restored.isNotEmpty()) {
+                    _openWorkspaces.value = restored
+                }
+            }
+        }
+    }
+
+    private fun persist() {
+        val p = prefs ?: return
+        runCatching {
+            val arr = JSONArray()
+            _openWorkspaces.value.forEach { ws ->
+                arr.put(
+                    JSONObject().apply {
+                        put("pkg", ws.packageName)
+                        put("lbl", ws.label)
+                        if (ws.webUrl != null) put("url", ws.webUrl)
+                        if (ws.themeSlug != null) put("slug", ws.themeSlug)
+                    },
+                )
+            }
+            p.edit().putString(KEY_LIST, arr.toString()).apply()
+        }
+    }
 
     fun setActiveHomePage(page: Int) {
         activeHomePage = page.coerceIn(0, 1)
@@ -103,8 +168,37 @@ object WorkspaceSessionManager {
             )).mapIndexed { idx, item -> item.copy(number = 2 + idx) }
 
             _openWorkspaces.value = nextList
+            persist()
         }
         _activeAppPackage.value = packageName
+    }
+
+    /**
+     * Two-way Recents discovery: if Android System Recents has a real launchable app open
+     * (e.g. opened before a launcher restart) that isn't in our Waybar list yet, register it
+     * silently without stealing `_activeAppPackage` or overriding recent-close cooldowns.
+     */
+    fun onAppDiscoveredInRecents(
+        context: Context,
+        packageName: String,
+        label: String,
+    ) {
+        if (packageName == context.packageName) return
+        val now = SystemClock.elapsedRealtime()
+        val closedTs = recentlyClosedAt[packageName]
+        if (closedTs != null && (now - closedTs) < REOPEN_COOLDOWN_MS) return
+        val current = _openWorkspaces.value
+        if (current.any { it.packageName == packageName }) return
+        if (context.packageManager.getLaunchIntentForPackage(packageName) == null) return
+
+        val nextList = (current + DynamicAppWorkspace(
+            number = 2 + current.size,
+            packageName = packageName,
+            label = label,
+        )).mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+        _openWorkspaces.value = nextList
+        persist()
+        OmarchyGestureService.invalidateWaybar()
     }
 
     fun webAppKey(url: String): String = "webapp:$url"
@@ -127,6 +221,7 @@ object WorkspaceSessionManager {
                 themeSlug = themeSlug,
             )).mapIndexed { idx, item -> item.copy(number = 2 + idx) }
             _openWorkspaces.value = nextList
+            persist()
         }
         _activeAppPackage.value = key
         OmarchyGestureService.notifyAppLaunched()
@@ -145,6 +240,7 @@ object WorkspaceSessionManager {
         if (_activeAppPackage.value == packageName) {
             _activeAppPackage.value = null
         }
+        persist()
         OmarchyGestureService.invalidateWaybar()
     }
 
@@ -155,6 +251,7 @@ object WorkspaceSessionManager {
             _openWorkspaces.value = emptyList()
         }
         _activeAppPackage.value = null
+        persist()
         OmarchyGestureService.invalidateWaybar()
     }
 

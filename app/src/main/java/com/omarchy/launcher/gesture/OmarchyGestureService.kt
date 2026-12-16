@@ -89,11 +89,27 @@ class OmarchyGestureService : AccessibilityService() {
             pkg == "com.mi.android.globallauncher"
     }
 
+    private fun getAllOverviewRoots(): List<AccessibilityNodeInfo> {
+        return runCatching {
+            windows.mapNotNull { w ->
+                val root = w.root ?: return@mapNotNull null
+                val pkg = root.packageName?.toString()
+                val matches = when {
+                    pkg == "com.android.systemui" -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION
+                    isSystemOverviewPackage(pkg) -> true
+                    else -> false
+                }
+                if (matches) root else null
+            }
+        }.getOrDefault(emptyList())
+    }
+
     /**
-     * Inspects Android's native Recents (`Overview`) node tree so that swiping away an app
-     * or tapping "Clear all" immediately closes its dynamic workspace on the Omarchy Waybar!
+     * Inspects Android's native Recents (`Overview`) node tree across ALL overview windows so that
+     * swiping away an app closes it, AND any already-open app in Recents is discovered & synced!
      */
-    private fun syncWorkspacesWithNativeRecents(root: AccessibilityNodeInfo) {
+    private fun syncWorkspacesWithNativeRecents(roots: List<AccessibilityNodeInfo>) {
+        if (roots.isEmpty()) return
         val texts = mutableListOf<String>()
         val allOverviewCardLabels = mutableListOf<String>()
         val swipedUpCardLabels = mutableListOf<String>()
@@ -104,9 +120,9 @@ class OmarchyGestureService : AccessibilityService() {
         var totalOverviewChildren = 0
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
+        roots.forEach { queue.add(it) }
         var visited = 0
-        while (queue.isNotEmpty() && visited < 160) {
+        while (queue.isNotEmpty() && visited < 240) {
             val node = queue.removeFirst()
             visited++
             val resId = node.viewIdResourceName.orEmpty()
@@ -157,10 +173,9 @@ class OmarchyGestureService : AccessibilityService() {
         }
 
         val openWorkspaces = WorkspaceSessionManager.openWorkspaces.value
-        if (openWorkspaces.isEmpty()) return
 
         // 2. Immediately close ONLY the specific card actively swiped UP off the top of the screen
-        if (swipedUpCardLabels.isNotEmpty()) {
+        if (openWorkspaces.isNotEmpty() && swipedUpCardLabels.isNotEmpty()) {
             for (ws in openWorkspaces) {
                 val lbl = ws.label.lowercase(Locale.getDefault())
                 val pkgTail = ws.packageName.substringAfterLast('.').lowercase(Locale.getDefault())
@@ -172,27 +187,58 @@ class OmarchyGestureService : AccessibilityService() {
                 }
             }
         }
+
+        // 3. Two-way Recents discovery: if System Recents shows a real open app (e.g. Chrome)
+        // that isn't in our Waybar list yet (for example after a launcher restart), add it!
+        if (allOverviewCardLabels.isNotEmpty()) {
+            val labelMap = getLaunchableAppsByLabel()
+            for (cardLabel in allOverviewCardLabels) {
+                if (cardLabel in swipedUpCardLabels) continue
+                val clean = cardLabel.substringBefore(',').trim()
+                val match = labelMap[cardLabel] ?: labelMap[clean] ?: continue
+                WorkspaceSessionManager.onAppDiscoveredInRecents(
+                    context = this,
+                    packageName = match.first,
+                    label = match.second,
+                )
+            }
+        }
+    }
+
+    private var cachedLaunchableByLabel: Map<String, Pair<String, String>> = emptyMap()
+    private var cachedLaunchableAtMs: Long = 0L
+
+    private fun getLaunchableAppsByLabel(): Map<String, Pair<String, String>> {
+        val now = System.currentTimeMillis()
+        if (cachedLaunchableByLabel.isNotEmpty() && (now - cachedLaunchableAtMs) < 60_000L) {
+            return cachedLaunchableByLabel
+        }
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val map = mutableMapOf<String, Pair<String, String>>()
+        runCatching {
+            pm.queryIntentActivities(intent, 0).forEach { ri ->
+                val pkg = ri.activityInfo?.packageName ?: return@forEach
+                if (pkg == packageName) return@forEach
+                val display = ri.loadLabel(pm)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+                map[display.lowercase(Locale.getDefault())] = pkg to display
+            }
+        }
+        cachedLaunchableByLabel = map
+        cachedLaunchableAtMs = now
+        return map
     }
 
     private val windowCheckRunnable: Runnable = object : Runnable {
         override fun run() {
             // Check ALL visible AccessibilityWindows FIRST: Android's RecentsActivity (NexusLauncher / HyperOS)
             // often has `rootInActiveWindow == null`, so checking `windows` catches it 100% of the time!
-            val overviewRoot = runCatching {
-                windows.firstOrNull { w ->
-                    val pkg = w.root?.packageName?.toString()
-                    when {
-                        pkg == "com.android.systemui" -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION
-                        isSystemOverviewPackage(pkg) -> true
-                        else -> false
-                    }
-                }?.root
-            }.getOrNull()
+            val overviewRoots = getAllOverviewRoots()
 
-            if (overviewRoot != null) {
+            if (overviewRoots.isNotEmpty()) {
                 isSystemOverviewOpen = true
                 isInThirdPartyApp = false
-                syncWorkspacesWithNativeRecents(overviewRoot)
+                syncWorkspacesWithNativeRecents(overviewRoots)
                 refreshAppChromeVisibility()
                 // While user is inside native Recents, keep a fast 60ms poll to catch fast swipe-ups
                 // before Recents auto-closes back to Home (stops immediately upon leaving Recents!)
@@ -211,7 +257,7 @@ class OmarchyGestureService : AccessibilityService() {
                 isSystemOverviewOpen = true
                 isInThirdPartyApp = false
                 if (root != null) {
-                    syncWorkspacesWithNativeRecents(root)
+                    syncWorkspacesWithNativeRecents(listOf(root))
                 }
                 refreshAppChromeVisibility()
                 return
@@ -248,6 +294,7 @@ class OmarchyGestureService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         isServiceRunning = true
+        WorkspaceSessionManager.init(this)
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         // Z-order matters! Border -> Waybar -> Side arrows & bottom pill (top!)
         attachAppBorderOverlay()
@@ -323,19 +370,10 @@ class OmarchyGestureService : AccessibilityService() {
                 }
             }
 
-            // 4. Also run immediate Recents node-tree sync as a secondary backup
-            val overviewRoot = runCatching {
-                windows.firstOrNull { w ->
-                    val pkg = w.root?.packageName?.toString()
-                    when {
-                        pkg == "com.android.systemui" -> w.type == AccessibilityWindowInfo.TYPE_APPLICATION
-                        isSystemOverviewPackage(pkg) -> true
-                        else -> false
-                    }
-                }?.root
-            }.getOrNull() ?: event.source
-            if (overviewRoot != null) {
-                syncWorkspacesWithNativeRecents(overviewRoot)
+            // 4. Also run immediate Recents node-tree sync across ALL overview windows
+            val overviewRoots = getAllOverviewRoots().ifEmpty { listOfNotNull(event.source) }
+            if (overviewRoots.isNotEmpty()) {
+                syncWorkspacesWithNativeRecents(overviewRoots)
             }
         }
         handler.removeCallbacks(windowCheckRunnable)

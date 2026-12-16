@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.omarchy.launcher.data.WorkspaceSessionManager.init(this)
         enableEdgeToEdge()
 
         // Allow our Omarchy Top Bar to draw cleanly edge-to-edge into the display cutout area
