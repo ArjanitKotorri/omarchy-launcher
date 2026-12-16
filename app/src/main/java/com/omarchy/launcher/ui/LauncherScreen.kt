@@ -550,15 +550,25 @@ fun LauncherScreen(
             }
         }
 
-        // Omarchy Super+Tab Window Switcher Overlay (Unified Motion)
+        // Omarchy Super+Tab Live Workspace Overview (1-to-1 with Waybar)
         OmarchyOverlayMotion(visible = state.isSwitcherOpen) {
             WindowSwitcherOverlay(
-                recentApps = state.recentApps,
-                fallbackApps = dockApps,
-                hasUsagePermission = state.hasUsageStatsPermission,
-                onLaunchApp = viewModel::launchApp,
-                onOpenAppInfo = viewModel::openAppInfo,
-                onRequestUsageAccess = viewModel::openUsageAccessSettings,
+                activeWorkspaceNumber = workspacePagerState.currentPage,
+                dynamicWorkspaces = state.dynamicWorkspaces,
+                allApps = state.apps,
+                onSelectBaseWorkspace = { idx ->
+                    viewModel.closeOverlays()
+                    viewModel.setWorkspace(idx)
+                    coroutineScope.launch { workspacePagerState.animateScrollToPage(idx) }
+                },
+                onSwitchToDynamicWorkspace = { ws ->
+                    viewModel.closeOverlays()
+                    viewModel.switchToDynamicWorkspace(ws.number)
+                },
+                onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                onClearAllWorkspaces = {
+                    com.omarchy.launcher.data.WorkspaceSessionManager.clearAllWorkspaces()
+                },
                 onOpenSystemRecents = viewModel::openSystemRecents,
                 onDismiss = viewModel::closeOverlays,
             )

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,12 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RssFeed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,36 +33,44 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omarchy.launcher.data.AppInfo
+import com.omarchy.launcher.data.DynamicAppWorkspace
+import com.omarchy.launcher.data.WebAppItem
+import com.omarchy.launcher.data.WorkspaceSessionManager
+import com.omarchy.launcher.data.rememberWebAppIcon
 import com.omarchy.launcher.theme.LocalOmarchyColors
 
 /**
- * Sleek Horizontal Card-Style Omarchy Tabs / Window Switcher (`Super+Tab`).
- * Tap the workspace indicator (`1`) on the persistent Waybar from inside any app, or swipe up & hold.
+ * Live 1-to-1 Hyprland Workspace Overview (`Super+Tab`).
+ * Mirrors the exact workspaces currently open on the Waybar (`N`, `1`, `2`, `3`, `4`...),
+ * showing each workspace's exact number, real app/web-app icon, and name so you can jump
+ * directly to any workspace or close it in one tap.
  */
 @Composable
 fun WindowSwitcherOverlay(
-    recentApps: List<AppInfo>,
-    fallbackApps: List<AppInfo>,
-    hasUsagePermission: Boolean,
-    onLaunchApp: (AppInfo) -> Unit,
-    onOpenAppInfo: (String) -> Unit,
-    onRequestUsageAccess: () -> Unit,
+    activeWorkspaceNumber: Int,
+    dynamicWorkspaces: List<DynamicAppWorkspace>,
+    allApps: List<AppInfo>,
+    onSelectBaseWorkspace: (Int) -> Unit,
+    onSwitchToDynamicWorkspace: (DynamicAppWorkspace) -> Unit,
+    onCloseDynamicWorkspace: (String) -> Unit,
+    onClearAllWorkspaces: () -> Unit,
     onOpenSystemRecents: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalOmarchyColors.current
-    val displayApps = if (recentApps.isNotEmpty()) recentApps else fallbackApps
+    val appsByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.60f))
+            .background(Color.Black.copy(alpha = 0.62f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -73,7 +82,7 @@ fun WindowSwitcherOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(c.background.copy(alpha = 0.95f))
+                .background(c.background.copy(alpha = 0.96f))
                 .border(1.5.dp, c.accent)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -99,7 +108,7 @@ fun WindowSwitcherOverlay(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = "TABS // ACTIVE WINDOWS",
+                        text = "WORKSPACES // ${dynamicWorkspaces.size} OPEN",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
@@ -107,115 +116,209 @@ fun WindowSwitcherOverlay(
                         color = c.accent,
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close",
-                    tint = c.foreground.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable(onClick = onDismiss),
-                )
-            }
-
-            if (!hasUsagePermission) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(c.accent.copy(alpha = 0.14f))
-                        .border(1.dp, c.accent.copy(alpha = 0.6f))
-                        .clickable(onClick = onRequestUsageAccess)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (dynamicWorkspaces.isNotEmpty()) {
+                        Text(
+                            text = "CLEAR ALL",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = c.red.copy(alpha = 0.9f),
+                            modifier = Modifier
+                                .border(0.75.dp, c.red.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                .clickable(onClick = onClearAllWorkspaces)
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                        )
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.LockOpen,
-                        contentDescription = null,
-                        tint = c.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Grant Usage Access for live recent tabs ›",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.brightForeground,
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close",
+                        tint = c.foreground.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable(onClick = onDismiss),
                     )
                 }
             }
 
-            // Horizontal Omarchy App Tab Cards
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // Static Base Workspaces Quick-Jump Strip (`[ N ] Feeds` & `[ 1 ] Home`)
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                itemsIndexed(displayApps, key = { _, app -> app.packageName }) { index, app ->
-                    val isTop = index == 0
-                    Column(
-                        modifier = Modifier
-                            .width(126.dp)
-                            .height(168.dp)
-                            .background(c.darkerBackground.copy(alpha = 0.9f))
-                            .border(
-                                width = if (isTop) 1.5.dp else 1.dp,
-                                color = if (isTop) c.accent else c.foreground.copy(alpha = 0.2f),
-                            )
-                            .clickable { onLaunchApp(app) }
-                            .padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "0${index + 1}".takeLast(2),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isTop) c.accent else c.foreground.copy(alpha = 0.5f),
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "App Info / Force Stop",
-                                tint = c.red.copy(alpha = 0.8f),
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clickable { onOpenAppInfo(app.packageName) },
-                            )
-                        }
+                BaseWorkspacePill(
+                    badge = "N",
+                    label = "Feeds",
+                    icon = Icons.Rounded.RssFeed,
+                    isActive = activeWorkspaceNumber == 0,
+                    onClick = { onSelectBaseWorkspace(0) },
+                    modifier = Modifier.weight(1f),
+                )
+                BaseWorkspacePill(
+                    badge = "1",
+                    label = "Home",
+                    icon = Icons.Rounded.Home,
+                    isActive = activeWorkspaceNumber == 1,
+                    onClick = { onSelectBaseWorkspace(1) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
-                        if (app.icon != null) {
-                            Image(
-                                bitmap = app.icon,
-                                contentDescription = app.label,
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(12.dp)),
+            // Live Open App & Web-App Workspace Cards (`2`, `3`, `4`... exact 1-to-1 match with Waybar)
+            if (dynamicWorkspaces.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .background(c.darkerBackground.copy(alpha = 0.7f))
+                        .border(1.dp, c.foreground.copy(alpha = 0.14f))
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No active app workspaces.\nLaunch any app or web app to create workspace 2.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.foreground.copy(alpha = 0.6f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    items(dynamicWorkspaces, key = { it.packageName }) { ws ->
+                        val isActive = ws.number == activeWorkspaceNumber
+                        val appInfo = appsByPkg[ws.packageName]
+                        val webIcon = if (ws.webUrl != null) {
+                            rememberWebAppIcon(
+                                WebAppItem(
+                                    id = ws.packageName,
+                                    name = ws.label,
+                                    url = ws.webUrl,
+                                ),
                             )
                         } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .background(c.accent.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = app.label.take(1).uppercase(),
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = c.accent,
-                                )
-                            }
+                            null
                         }
 
-                        Text(
-                            text = app.label,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isTop) FontWeight.SemiBold else FontWeight.Normal,
-                            ),
-                            color = c.brightForeground,
-                            maxLines = 2,
-                            textAlign = TextAlign.Center,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(
+                            modifier = Modifier
+                                .width(126.dp)
+                                .height(166.dp)
+                                .background(
+                                    if (isActive) c.accent.copy(alpha = 0.12f) else c.darkerBackground.copy(alpha = 0.92f),
+                                )
+                                .border(
+                                    width = if (isActive) 1.5.dp else 1.dp,
+                                    color = if (isActive) c.accent else c.foreground.copy(alpha = 0.2f),
+                                )
+                                .clickable { onSwitchToDynamicWorkspace(ws) }
+                                .padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            // Top row: Exact Waybar Workspace Number Badge + Close `×`
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            if (isActive) c.accent else c.foreground.copy(alpha = 0.14f),
+                                            RoundedCornerShape(4.dp),
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "${ws.number}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                        ),
+                                        color = if (isActive) c.background else c.brightForeground,
+                                    )
+                                }
+
+                                if (ws.webUrl != null) {
+                                    Text(
+                                        text = "WEB",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                        color = c.cyan,
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close workspace",
+                                    tint = c.red.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { onCloseDynamicWorkspace(ws.packageName) },
+                                )
+                            }
+
+                            // Center: Real full-color App icon or fetched Web-App favicon
+                            val iconBitmap = appInfo?.icon ?: webIcon
+                            if (iconBitmap != null) {
+                                Image(
+                                    bitmap = iconBitmap,
+                                    contentDescription = ws.label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            } else if (ws.webUrl != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .background(c.cyan.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Public,
+                                        contentDescription = ws.label,
+                                        tint = c.cyan,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .background(c.accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = ws.label.take(1).uppercase(),
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = c.accent,
+                                    )
+                                }
+                            }
+
+                            // Bottom: Exact App / Web-App Title
+                            Text(
+                                text = ws.label,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (isActive) c.accent else c.brightForeground,
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -243,5 +346,62 @@ fun WindowSwitcherOverlay(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BaseWorkspacePill(
+    badge: String,
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalOmarchyColors.current
+    Row(
+        modifier = modifier
+            .background(
+                if (isActive) c.accent.copy(alpha = 0.16f) else c.darkerBackground.copy(alpha = 0.85f),
+                RoundedCornerShape(4.dp),
+            )
+            .border(
+                width = if (isActive) 1.25.dp else 0.75.dp,
+                color = if (isActive) c.accent else c.foreground.copy(alpha = 0.18f),
+                shape = RoundedCornerShape(4.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    if (isActive) c.accent else c.foreground.copy(alpha = 0.14f),
+                    RoundedCornerShape(3.dp),
+                )
+                .padding(horizontal = 5.dp, vertical = 1.dp),
+        ) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                color = if (isActive) c.background else c.brightForeground,
+            )
+        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (isActive) c.accent else c.foreground.copy(alpha = 0.75f),
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = if (isActive) c.accent else c.brightForeground,
+            maxLines = 1,
+        )
     }
 }

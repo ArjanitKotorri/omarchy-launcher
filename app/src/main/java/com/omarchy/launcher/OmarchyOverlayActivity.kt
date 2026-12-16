@@ -172,19 +172,23 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onDismiss = dismissAndClose,
                         )
                         state.isSwitcherOpen -> WindowSwitcherOverlay(
-                            recentApps = state.recentApps,
-                            fallbackApps = state.effectiveDockApps,
-                            hasUsagePermission = state.hasUsageStatsPermission,
-                            onLaunchApp = {
-                                viewModel.launchApp(it)
+                            activeWorkspaceNumber = com.omarchy.launcher.data.WorkspaceSessionManager.getActiveWorkspaceNumber(),
+                            dynamicWorkspaces = state.dynamicWorkspaces,
+                            allApps = state.apps,
+                            onSelectBaseWorkspace = { idx ->
+                                com.omarchy.launcher.data.WorkspaceSessionManager.switchToWorkspaceNumber(
+                                    this@OmarchyOverlayActivity,
+                                    idx,
+                                )
                                 finishCleanly()
                             },
-                            onOpenAppInfo = {
-                                viewModel.openAppInfo(it)
+                            onSwitchToDynamicWorkspace = { ws ->
+                                viewModel.switchToDynamicWorkspace(ws.number)
                                 finishCleanly()
                             },
-                            onRequestUsageAccess = {
-                                viewModel.openUsageAccessSettings()
+                            onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                            onClearAllWorkspaces = {
+                                com.omarchy.launcher.data.WorkspaceSessionManager.clearAllWorkspaces()
                                 finishCleanly()
                             },
                             onOpenSystemRecents = {
