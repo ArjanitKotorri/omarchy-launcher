@@ -792,9 +792,18 @@ class OmarchyGestureService : AccessibilityService() {
                         canvas.save()
                         canvas.clipRect(0f, 0f, w, h)
                         canvas.drawBitmap(bmp, waybarSrcRect, waybarDstRect, waybarBitmapPaint)
-                        // Subtle top gradient tint so text remains crisp on bright wallpapers
-                        bgPaint.color = Color.argb(65, 0, 0, 0)
+                        // Smooth top-to-bottom fade scrim (0 alpha at bottom edge -> zero horizontal seam!)
+                        bgPaint.shader = android.graphics.LinearGradient(
+                            0f,
+                            0f,
+                            0f,
+                            h,
+                            Color.argb(72, 0, 0, 0),
+                            Color.TRANSPARENT,
+                            android.graphics.Shader.TileMode.CLAMP,
+                        )
                         canvas.drawRect(0f, 0f, w, h, bgPaint)
+                        bgPaint.shader = null
                         canvas.restore()
                     } else {
                         bgPaint.color = activeGapColor
@@ -1001,7 +1010,8 @@ class OmarchyGestureService : AccessibilityService() {
         private val srcRect = Rect()
         private val dstRect = RectF()
         private val sideGapSize = dp(8.5f)
-        private val vertGapSize = dp(7f)
+        private val topGapSize = dp(1.5f)
+        private val bottomGapSize = dp(7f)
         private val cornerRadius = dp(12f)
         private var wallpaper: Bitmap? = null
 
@@ -1019,9 +1029,9 @@ class OmarchyGestureService : AccessibilityService() {
 
             innerRect.set(
                 sideGapSize,
-                topBarHeight + vertGapSize,
+                topBarHeight + topGapSize,
                 w - sideGapSize,
-                h - vertGapSize,
+                h - bottomGapSize,
             )
 
             outerPath.reset()

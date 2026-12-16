@@ -400,15 +400,16 @@ object ShizukuTaskEngine {
             fullH = realDm.heightPixels.takeIf { it > 0 } ?: dm.heightPixels
         }
         val sideGap = (8.5f * density).toInt()
-        val vertGap = (7f * density).toInt()
+        val topGap = (1.5f * density).toInt()
+        val bottomGap = (7f * density).toInt()
         val statusResId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusPx = if (statusResId > 0) context.resources.getDimensionPixelSize(statusResId) else 0
         val topBarPx = maxOf(statusPx, (42f * density).toInt())
         return Rect(
             sideGap,
-            topBarPx + vertGap,
+            topBarPx + topGap,
             fullW - sideGap,
-            fullH - vertGap,
+            fullH - bottomGap,
         )
     }
 
