@@ -182,6 +182,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         enabled = prefs.appWindowBorderEnabled,
                         waybarTransparent = prefs.waybarTransparent,
                     )
+                    com.omarchy.launcher.theme.MonetThemeSync.syncPaletteToSystem(appContext, palette)
                     val updatedResults = CommandEngine.search(
                         rawQuery = state.searchQuery,
                         apps = state.apps,

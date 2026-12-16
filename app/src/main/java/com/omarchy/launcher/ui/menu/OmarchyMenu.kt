@@ -677,6 +677,14 @@ fun OmarchyMenu(
                                 })
                             }
                             item {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                SleekMenuRow(MenuEntry(Icons.Rounded.Palette, "Keyboard Theme (Gboard)", subtitle = "Dynamic Color", accentColor = c.accent) {
+                                    com.omarchy.launcher.theme.MonetThemeSync.syncPaletteToSystem(ctx, state.activePalette, force = true)
+                                    com.omarchy.launcher.theme.MonetThemeSync.openGboardThemeSettings(ctx)
+                                    onDismiss()
+                                })
+                            }
+                            item {
                                 SleekMenuRow(MenuEntry(Icons.Rounded.Apps, "Customize Dock", subtitle = "${state.effectiveDockApps.size} apps", accentColor = c.accent, hasSubmenu = true) {
                                     onOpenDockEditor()
                                 })
