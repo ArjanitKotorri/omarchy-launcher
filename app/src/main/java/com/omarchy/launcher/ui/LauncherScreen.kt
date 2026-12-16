@@ -107,11 +107,10 @@ fun LauncherScreen(
         }
     }
 
-    // Continuous 60/120fps full-range parallax (-1.0f far-left -> +1.0f far-right) across N, 1, and open apps!
-    val maxPageFloat = (totalWorkspacePages - 1).coerceAtLeast(1).toFloat()
+    // Center Home Desktop (page 1) DEAD-CENTER (0.0f) on the main subject of every wallpaper!
+    // Swiping left to Feeds (N, page 0) glides smoothly left (-0.55f); swiping right to apps glides right.
     val continuousPage = (workspacePagerState.currentPage + workspacePagerState.currentPageOffsetFraction)
-        .coerceIn(0f, maxPageFloat)
-    val parallaxBias = (continuousPage / maxPageFloat) * 2f - 1f
+    val parallaxBias = ((continuousPage - 1f) * 0.55f).coerceIn(-0.85f, 0.85f)
 
     val dockApps = state.effectiveDockApps
     val dockPages: List<List<AppInfo>> = remember(dockApps) {

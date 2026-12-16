@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * Fast, LRU-cached Omarchy wallpaper loader (`assets/wallpapers/<slug>/`).
  * Keeps up to 6 decoded bitmaps in RAM so switching themes & `bg next` feel instant with zero lag.
  */
-private val wallpaperCache = LruCache<String, ImageBitmap>(6)
+private val wallpaperCache = LruCache<String, ImageBitmap>(4)
 
 fun clearWallpaperCache() {
     wallpaperCache.evictAll()
@@ -62,12 +62,12 @@ private suspend fun loadWallpaperAsset(
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(chosen.absolutePath, bounds)
             var sample = 1
-            while ((bounds.outWidth / sample) > 1440 || (bounds.outHeight / sample) > 1440) {
+            while ((bounds.outHeight / sample) > 2600 && (bounds.outWidth / sample) > 2600) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeFile(chosen.absolutePath, opts)?.asImageBitmap()
         }.getOrNull()
@@ -91,15 +91,14 @@ private suspend fun loadWallpaperAsset(
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         assets.open(path).use { BitmapFactory.decodeStream(it, null, bounds) }
 
-        val targetMax = 1440
         var sample = 1
-        while ((bounds.outWidth / sample) > targetMax || (bounds.outHeight / sample) > targetMax) {
+        while ((bounds.outHeight / sample) > 2600 && (bounds.outWidth / sample) > 2600) {
             sample *= 2
         }
 
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         assets.open(path).use {
             BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap()
