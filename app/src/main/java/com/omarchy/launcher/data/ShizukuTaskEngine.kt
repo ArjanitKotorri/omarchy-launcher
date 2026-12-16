@@ -106,7 +106,29 @@ object ShizukuTaskEngine {
         }.getOrNull()
     }
 
+    private fun getActivityManager(): Any? {
+        if (!isReady()) return null
+        ensureHiddenApiUnlocked()
+        return runCatching {
+            val rawBinder = SystemServiceHelper.getSystemService("activity") ?: return null
+            val wrapped = ShizukuBinderWrapper(rawBinder)
+            val stubClass = Class.forName("android.app.IActivityManager\$Stub")
+            val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
+            asInterface.invoke(null, wrapped)
+        }.getOrNull()
+    }
+
     private fun currentUserId(): Int = Process.myUserHandle().hashCode()
+
+    private fun extractPackageName(info: ActivityManager.RecentTaskInfo): String? {
+        val base = info.baseIntent?.component?.packageName
+        if (!base.isNullOrBlank()) return base
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            info.baseActivity?.packageName?.takeIf { it.isNotBlank() }?.let { return it }
+            info.topActivity?.packageName?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return info.origActivity?.packageName?.takeIf { it.isNotBlank() }
+    }
 
     /**
      * Reads the exact live list of open user-app tasks from Android's `IActivityTaskManager`.
@@ -122,8 +144,9 @@ object ShizukuTaskEngine {
                 Int::class.javaPrimitiveType,
                 Int::class.javaPrimitiveType,
             )
-            // flags = 0 returns all active/recent tasks excluding excluded-from-recents
-            val slice = method.invoke(atm, 24, 0, currentUserId()) ?: return emptyList()
+            // flags = 2 (RECENT_IGNORE_UNAVAILABLE) returns all real visible Recents tasks on HyperOS & AOSP
+            val slice = method.invoke(atm, 32, ActivityManager.RECENT_IGNORE_UNAVAILABLE, currentUserId())
+                ?: return emptyList()
             val listMethod = slice.javaClass.getMethod("getList")
             val tasks = (listMethod.invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
             val pm = context.packageManager
@@ -131,9 +154,7 @@ object ShizukuTaskEngine {
             val seenPkgs = LinkedHashSet<String>()
             val result = mutableListOf<LiveOsTask>()
             for (info in tasks) {
-                val pkg = info.baseIntent?.component?.packageName
-                    ?: info.baseActivity?.packageName
-                    ?: continue
+                val pkg = extractPackageName(info) ?: continue
                 if (pkg == context.packageName ||
                     pkg == "com.android.systemui" ||
                     pkg == "com.android.launcher3" ||
@@ -166,20 +187,45 @@ object ShizukuTaskEngine {
     }
 
     /**
-     * Silently removes the target app's task(s) from Android System Recents AND kills its
-     * background process to free RAM immediately.
+     * Silently removes the target app's task(s) from Android System Recents AND force-stops it
+     * to free 100% of its background RAM immediately.
      */
+    @Suppress("DEPRECATION", "UNCHECKED_CAST")
     fun removeTaskForPackage(context: Context, packageName: String): Boolean {
         val atm = getActivityTaskManager() ?: return false
         return runCatching {
-            val tasks = getLiveRecentTasks(context).orEmpty().filter { it.packageName == packageName }
+            val getMethod = atm.javaClass.getMethod(
+                "getRecentTasks",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+            val slice = getMethod.invoke(atm, 40, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
+            val tasks = if (slice != null) {
+                (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
+            } else {
+                emptyList()
+            }
             val removeMethod = atm.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType)
             var removedAny = false
-            for (t in tasks) {
-                val ok = (removeMethod.invoke(atm, t.taskId) as? Boolean) == true
-                if (ok) removedAny = true
+            for (info in tasks) {
+                if (extractPackageName(info) == packageName) {
+                    val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.taskId else info.persistentId
+                    if (id >= 0) {
+                        val ok = (removeMethod.invoke(atm, id) as? Boolean) == true
+                        if (ok) removedAny = true
+                    }
+                }
             }
-            // Also free background RAM immediately
+            // Also force-stop via IActivityManager to free 100% of RAM on HyperOS & AOSP
+            runCatching {
+                val am = getActivityManager()
+                if (am != null) {
+                    val forceStop = am.javaClass.getMethod("forceStopPackage", String::class.java, Int::class.javaPrimitiveType)
+                    forceStop.invoke(am, packageName, currentUserId())
+                    removedAny = true
+                }
+            }
             runCatching {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 am.killBackgroundProcesses(packageName)
@@ -196,9 +242,12 @@ object ShizukuTaskEngine {
         return runCatching {
             val tasks = getLiveRecentTasks(context).orEmpty()
             val removeMethod = atm.javaClass.getMethod("removeTask", Int::class.javaPrimitiveType)
+            val iAm = getActivityManager()
+            val forceStop = iAm?.javaClass?.getMethod("forceStopPackage", String::class.java, Int::class.javaPrimitiveType)
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             for (t in tasks) {
                 runCatching { removeMethod.invoke(atm, t.taskId) }
+                runCatching { forceStop?.invoke(iAm, t.packageName, currentUserId()) }
                 runCatching { am.killBackgroundProcesses(t.packageName) }
             }
             true

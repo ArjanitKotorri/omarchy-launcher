@@ -73,6 +73,7 @@ import com.omarchy.launcher.ui.theme.CommunityThemesModal
 import com.omarchy.launcher.ui.theme.CustomThemeCreatorModal
 import com.omarchy.launcher.ui.notifications.NotificationsPanel
 import com.omarchy.launcher.ui.search.FocusSearchModal
+import com.omarchy.launcher.ui.setup.OmarchySetupWizard
 import com.omarchy.launcher.ui.switcher.WindowSwitcherOverlay
 import com.omarchy.launcher.ui.walker.WalkerOverlay
 import com.omarchy.launcher.ui.weather.WeatherPanel
@@ -234,6 +235,7 @@ fun LauncherScreen(
                     unreadNotificationsCount = state.notifications.size,
                     batteryPercent = state.batteryPercent,
                     isCharging = state.isCharging,
+                    waybarTransparent = state.preferences.waybarTransparent,
                     onSelectWorkspace = { idx ->
                         viewModel.setWorkspace(idx)
                         coroutineScope.launch { workspacePagerState.animateScrollToPage(idx) }
@@ -758,6 +760,22 @@ fun LauncherScreen(
             FocusSearchModal(
                 onSubmit = viewModel::submitFocusSearch,
                 onDismiss = viewModel::closeOverlays,
+            )
+        }
+
+        // Plug-and-Play First-Run Setup Wizard (prompts Default Launcher role on fresh install!)
+        OmarchyOverlayMotion(visible = state.showSetupWizard) {
+            OmarchySetupWizard(
+                isDefaultHome = state.isDefaultHomeApp,
+                isGestureServiceActive = state.isGestureServiceActive,
+                isNotificationAccessActive = state.isNotificationServiceConnected,
+                onRequestDefaultHome = {
+                    val act = context as? com.omarchy.launcher.MainActivity
+                    if (act != null) act.requestDefaultHomeRole() else viewModel.openDefaultHomeSettings()
+                },
+                onOpenAccessibility = viewModel::openAccessibilitySettings,
+                onOpenNotificationAccess = viewModel::openNotificationAccessSettings,
+                onDismiss = viewModel::dismissSetupWizard,
             )
         }
     }

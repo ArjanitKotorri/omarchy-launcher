@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ fun OmarchyTopBar(
     unreadNotificationsCount: Int,
     batteryPercent: Int,
     isCharging: Boolean,
+    waybarTransparent: Boolean = true,
     onSelectWorkspace: (Int) -> Unit,
     onSwitchToDynamicWorkspace: (Int) -> Unit,
     onCloseDynamicWorkspace: (String) -> Unit,
@@ -78,7 +80,7 @@ fun OmarchyTopBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(c.background.copy(alpha = 0.92f))
+            .background(if (waybarTransparent) Color.Transparent else c.background.copy(alpha = 0.92f))
             .pointerInput(Unit) {
                 var accum = 0f
                 detectVerticalDragGestures(
@@ -267,6 +269,8 @@ fun OmarchyTopBar(
                 }
             }
         }
-        HorizontalDivider(thickness = 1.dp, color = c.accent.copy(alpha = 0.35f))
+        if (!waybarTransparent) {
+            HorizontalDivider(thickness = 1.dp, color = c.accent.copy(alpha = 0.35f))
+        }
     }
 }

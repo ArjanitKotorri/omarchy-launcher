@@ -18,50 +18,61 @@ Bring the minimal, keyboard-first, tiling-WM aesthetic of [Omarchy](https://omar
 ## Preview
 
 <p align="center">
-  <img src="docs/screenshots/home-osaka-jade.png" width="270" alt="Home Desktop - Osaka Jade" />
+  <img src="docs/screenshots/home-desktop.png" width="270" alt="Home Desktop - Transparent Waybar & Command Dock" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/workspace-overview.png" width="270" alt="Live 1-to-1 Workspace Overview & Shizuku" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/focus-search.png" width="270" alt="Distraction-Free Brave Focus Search" />
+</p>
+<p align="center">
+  <em>Home Desktop (Transparent Waybar, Brave Focus Pill &amp; Command Dock) · Live 1-to-1 Workspace Overview + Shizuku Engine · Distraction-Free Brave Focus Search</em>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/widgets-drawer.png" width="270" alt="Hidden Widgets Drawer & Theme Explorer" />
   &nbsp;&nbsp;
   <img src="docs/screenshots/hyprland-app-workspace.png" width="270" alt="Hyprland App Workspace" />
   &nbsp;&nbsp;
   <img src="docs/screenshots/clock-calendar-overlay.png" width="270" alt="Quattro Clock & Calendar Overlay" />
 </p>
-
 <p align="center">
-  <em>Left: Home Desktop (Osaka Jade, Transparent Waybar &amp; Command Dock) · Center: Open App Framed in Hyprland Wallpaper Gutter + Outer <code>‹</code>/<code>›</code> Arrows · Right: Quattro Clock, Year Progress &amp; Calendar Overlay</em>
+  <em>Hidden btop Widgets Drawer + 1-Tap <code>omarchy.org/themes</code> · Hyprland Wallpaper Gutter + Outer <code>‹</code>/<code>›</code> Arrows · Quattro Clock, Year Progress &amp; Calendar</em>
 </p>
 
 ---
 
 ## What You'll Find Here
 
-### 1. Single Permanent Waybar (Notch-Safe)
+### 1. Single Permanent Waybar (Transparent by Default & Notch-Safe)
 Just like Waybar stays pinned at the top of your monitor in Hyprland while workspaces glide underneath, Omarchy Launcher mounts **one stationary Waybar** across both Home (`N`, `1`) and all open apps (`2`, `3`, ...):
-- **Transparent (default, Omarchy Quattro style)** or **Solid** background (`[>_] Menu → Style → Waybar Background`).
-- **Left**: Rounded `[>_]` Omarchy Menu icon + spacious workspace strip (`‹ • 1 2 3 ›`).
-- **Center**: Camera punch-hole safe zone.
-- **Right**: Notification Bell (with unread badge) + live Weather (`-5°`) + Clock (`07:16`) + color-coded vertical Battery (`100%`).
+- **Transparent by default** (Omarchy Quattro style) or toggleable **Solid** (`[>_] Menu → Style → Waybar Background`).
+- **Infinite Sliding Workspace Strip**: Shows `‹ • 1 2 3 4 ... ›` with no cap on open apps — automatically sliding so the active workspace is always visible and highlighted.
+- **Notch-Safe Layout**: Left `[>_]` Menu + Workspaces, Center camera cutout safe zone, Right Notification Bell (unread badge) + live Weather + Clock + color-coded vertical Battery.
 
-### 2. 25 Real Omarchy `colors.toml` Themes + 110 Retina Wallpapers + Custom Theme Studio
-- Ships with **25 authentic Omarchy themes** parsed straight from official `colors.toml` files (`Tokyo Night`, `Osaka Jade`, `Hackerman`, `Catppuccin`, `Nord`, `Gruvbox`, `Rose Pine`, `Kanagawa`, `Everforest`, `Matte Black`, `Ethereal`, `Jade Horse`, `Retro 82`, `Starship`, `Vantablack`, `Lumon`, `Lupine`, `Miasma`, `Solitude`, `Last Horizon`, `Ristretto`, `Flexoki Light`, `White`, `Catppuccin Latte`, and `The Black Pharaoh`).
-- **110 crisp 2160p mobile-optimized WebP wallpapers** decoded in full 32-bit `ARGB_8888`, centered on the main subject on Home (`1`) with silky continuous parallax.
-- **Mobile Custom Theme Studio** (`[>_] Menu → Style → Theme → + Create Custom Theme`): Pick 1 or more photos from your gallery, tap **Auto-Match Colors** to extract a matching dark surface & vibrant accent automatically, tweak base/accent swatches with a live preview, and save.
+### 2. 25 Official Omarchy Themes + 200+ `omarchy.org/themes` Community Explorer + Custom Theme Studio
+- **25 authentic Omarchy `colors.toml` themes** + **110 crisp 2160p mobile-optimized WebP wallpapers** decoded in 32-bit `ARGB_8888`, centered on Home with silky continuous parallax.
+- **Live `omarchy.org/themes` Community Explorer** (`Widgets → omarchy.org/themes` or `Menu → Style → Theme → Explore`): Browse all 200+ Omarchy community themes with live preview thumbnails, **in-app Theme Preview** before installing, and **1-tap Install & Apply** (downloads `colors.toml` + wallpapers directly from GitHub).
+- **Mobile Custom Theme Studio** (`+ Create Custom Theme`): Pick photos from your gallery, tap **Auto-Match Colors** to extract a matching dark surface & vibrant accent, tweak swatches with a live preview, and save.
 
-### 3. Dynamic Hyprland App Workspaces
-- **Static workspaces**: `N` (RSS/Atom News & Links reader on the left) and `1` (Clean Home Desktop).
-- **Dynamic app workspaces**: Every app you open gets its own live workspace number (`2`, `3`, `4`...) on the Waybar, framed by your real active Omarchy wallpaper (`gaps_out`) + glowing theme `accent` border.
-- **Outer-edge `‹` / `›` arrows** tucked strictly outside the app border let you jump seamlessly between Home and open apps without interfering with in-app swipes.
-- **Live Native Recents Sync**: Swiping away an app (or tapping *Clear all*) in Android Recents automatically removes its workspace from the Waybar.
+### 3. Live 1-to-1 Workspace Overview, Shizuku Silent OS Close & Dynamic App Workspaces
+- **Dynamic App & Web-App Workspaces**: Every native Android app and Mobile Web App gets its own live numbered workspace (`2`, `3`, `4`...) on the Waybar, framed in your active Omarchy wallpaper gutter (`gaps_out`) + glowing theme `accent` border with outer-edge `‹` / `›` navigation arrows.
+- **Live 1-to-1 Workspace Overview** (left dock `Layers` keycap): Mirrors your exact Waybar workspaces (`N`, `1`, `2`, `3`...) with full-color app icons & fetched Web-App favicons so you can jump to or close any workspace in 1 tap (keeps open while closing multiple apps).
+- **Optional Zero-Overhead Shizuku Task Engine**: Direct on-demand Binder IPC (`IActivityTaskManager.getRecentTasks` + `removeTask` + `forceStopPackage`) with **0% idle battery drain** — lets `×` and **`CLEAR ALL`** silently remove apps from **both** Omarchy's Waybar **and** Android System Recents while freeing RAM (non-root via Android Wireless Debugging; automatic graceful fallback when Shizuku isn't installed).
 
-### 4. Walker Universal Search & Omarchy Quattro Menu
-- **Walker (`>_` / swipe up on Home / left dock button)**: Instant fuzzy search across installed apps, **Mobile Web Apps** (opening in an Omarchy-themed in-app browser), inline math (`= 42 * 12`), web search (`? query`), and commands (`>bg next`, `>theme nord`, `>remind ...`).
-- **Omarchy Quattro Menu (`[>_]` on Waybar or right dock button)**: Hierarchical menu with universal fuzzy search across every app, web app, theme, and setting.
+### 4. Distraction-Free Brave Focus Search, Power Menu & Omarchy `Remove`
+- **Brave Focus Search (`🔍 brave`)**: Ultra-minimal, zero-bloat search bar with auto-focused keyboard — zero news feeds, zero trending clutter — opens searches (`Brave Search`, `DDG`, `Google`) and direct URLs straight in **Brave Browser**.
+- **Power-Search Omarchy Menu (`[>_]` or right dock keycap)**: Universal fuzzy search across all installed apps, Web Apps (with **real fetched website favicons**), themes, Omarchy actions, and **20+ deep Android Settings screens** (VPN, Mobile Network, NFC, Storage, Battery Optimization, Security, Privacy, Fingerprint, Developer Options, About Phone, etc.).
+- **Omarchy `Remove` Menu** (`Menu → Remove`): Dedicated 5-tab cleanup hub to hide/uninstall Android apps, remove Web Apps, delete installed custom/community themes, remove RSS feeds, and clear reminders.
+- **Walker (`swipe up` on Home)**: Instant fuzzy search + inline math (`= 42 * 12`), web search (`? query`), and commands (`>bg next`, `>theme nord`, `>remind ...`).
 
-### 5. Floating Omarchy Overlays (Over Both Home & Open Apps)
-Every panel floats smoothly directly on top of open apps with unified enter/exit motion:
-- **Quattro Clock & Calendar**: Live seconds, week number, year progress bar, monthly calendar, plus 1-tap **Alarms** & **Timers**.
-- **World Weather**: Multi-city live weather powered by Open-Meteo (tap any city to pin to the Waybar).
-- **Notifications & Media Center**: Live notifications + Now Playing controls (`Play/Pause`, `Prev`, `Next`).
-- **Hidden Widgets Drawer (`⊞ widgets`)**: On-demand `btop`-style RAM/Storage/Battery monitor, Scratchpad, Reminders, Weather, and Media controls — completely hidden until summoned.
-- **Omarchy Quattro Command Dock**: Fixed-width, infinite-looping 4-app paged dock (long-press any app or the Menu button to customize).
+### 5. Floating Overlays, 1-Tap Location Weather & Collapsible Infinite-Scroll Feeds
+- **World Weather (`My Location` + Nominatim Search)**: Tap the crosshair icon (`⌖`) for a **one-shot coarse location lookup** (zero background GPS drain) or search any city/town worldwide (powered by Open-Meteo + OpenStreetMap Nominatim).
+- **Collapsible Infinite-Scroll Feeds (`Workspace N`)**: Add any website or RSS/Atom feed, scroll infinitely with automatic pagination, or tap `⌃` to collapse the panel into a sleek single-line header bar so your full wallpaper shines through.
+- **Quattro Clock & Calendar**: Live seconds, week number, year progress bar, monthly calendar, and 1-tap **Alarms** & **Timers**.
+- **Hidden Widgets Drawer (`⊞ widgets`)**: On-demand `btop`-style MEM/DSK/BAT monitor, quick `Themes` & `omarchy.org/themes` buttons, Scratchpad, Reminders, Weather, and Now Playing media controls.
+
+### 6. Built for Battery Health & Low RAM
+- Zero background polling for Shizuku, zero continuous GPS tracking, zero ad SDKs or telemetry, and lightweight Compose rendering designed to stay faster and lighter than bloated OEM launchers like Xiaomi HyperOS.
 
 ---
 
@@ -73,10 +84,10 @@ Every panel floats smoothly directly on top of open apps with unified enter/exit
 | **Swipe Up** on Home Desktop (`1`) | Open **Walker** universal search |
 | **Swipe Down (Left / Center)** on Home or Waybar | Open **Omarchy Notifications & Media Center** |
 | **Swipe Down (Right Third)** on Home or Waybar | Pull down **Android Quick Settings Shade** |
-| **Swipe Left / Right** on Waybar or Bottom Edge | Cycle workspaces (`N ↔ 1 ↔ 2 ↔ 3`) |
+| **Swipe Left / Right** on Waybar or Bottom Edge | Cycle workspaces (`N ↔ 1 ↔ 2 ↔ 3 ...`) |
 | **Tap outer `‹` / `›`** on open app border | Jump to previous / next workspace |
-| **Swipe Up (Bottom Center / Hold)** | Return Home / Open **Active Windows Switcher** |
-| **Swipe Up (Bottom-Left / Bottom-Right)** | Open **Walker** / Open **Omarchy Menu** |
+| **Tap Left Dock Keycap (`Layers`)** | Open **Live 1-to-1 Workspace Overview (Tabs)** |
+| **Tap `🔍 brave` / `⊞ widgets`** | Open **Brave Focus Search** / **Hidden Widgets Drawer** |
 
 ---
 
@@ -85,9 +96,13 @@ Every panel floats smoothly directly on top of open apps with unified enter/exit
 ### Download the APK
 Grab the latest pre-built APK from **[GitHub Releases](https://github.com/ArjanitKotorri/omarchy-launcher/releases/latest)** and install it on your phone (Android 10 / API 29 or higher).
 
-### First-Time Setup (2 Minutes)
-1. **Set as Default Home App**: *Settings → Apps → Default apps → Home app → Omarchy Launcher*.
-2. **Grant the 2 Omarchy Permissions** (also linked directly inside **`[>_] Omarchy Menu → Setup`**):
+### Plug-and-Play First-Run Setup (1 Minute)
+Open **Omarchy** from your app drawer — the built-in **Quick Setup Wizard** guides you in 3 taps:
+1. **Set as Default Launcher** (`SET DEFAULT ›`): Prompts Android's native Home chooser directly so Home & apps stay inside Omarchy.
+2. **Enable Waybar & Edge Gestures** (`ENABLE ›`): Turns on `Omarchy Edge Gestures` in Accessibility Settings for the permanent Waybar, Hyprland app borders, and edge swipes.
+3. **Optional — Notification Center & Shizuku**:
+   - Grant **Notification Access** for unread badges & Now Playing media controls.
+   - *(Optional, non-root)* Install **[Shizuku](https://shizuku.rikka.app/)**, start it via Android **Wireless Debugging**, and tap **`Menu → Setup → Shizuku Task Engine → Grant Access`** for true silent OS task closing in Android System Recents.
    - **Accessibility → Downloaded apps → Omarchy Edge Gestures** *(powers the permanent Waybar, Hyprland app borders, outer `‹`/`›` arrows, bottom gesture pill, and Recents workspace sync)*.
    - **Notification access → Omarchy Notifications** *(powers the Waybar bell badge, Notification Center, and Now Playing media controls)*.
 

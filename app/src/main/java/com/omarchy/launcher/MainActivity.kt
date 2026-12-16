@@ -1,13 +1,16 @@
 package com.omarchy.launcher
 
+import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +30,27 @@ class MainActivity : ComponentActivity() {
 
     private val shizukuPermListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
         viewModel.refreshGestureServiceStatus()
+    }
+
+    private val defaultHomeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        viewModel.refreshGestureServiceStatus()
+    }
+
+    fun requestDefaultHomeRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                runCatching {
+                    defaultHomeLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                    return
+                }
+            }
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

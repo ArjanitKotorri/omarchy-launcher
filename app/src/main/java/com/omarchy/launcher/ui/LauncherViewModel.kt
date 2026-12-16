@@ -95,6 +95,8 @@ data class LauncherUiState(
     val ramUsedPercent: Int = 0,
     val storageUsedPercent: Int = 0,
     val isGestureServiceActive: Boolean = false,
+    val isDefaultHomeApp: Boolean = true,
+    val showSetupWizard: Boolean = false,
     val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val feedPosts: List<FeedPost> = emptyList(),
     val isLoadingFeeds: Boolean = false,
@@ -465,11 +467,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private var setupWizardDismissedThisSession = false
+
+    private fun checkIsDefaultHomeApp(): Boolean {
+        return runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val rm = appContext.getSystemService(android.app.role.RoleManager::class.java)
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                    return rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+                }
+            }
+            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
+            val resolved = appContext.packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            resolved?.activityInfo?.packageName == appContext.packageName
+        }.getOrDefault(false)
+    }
+
+    fun dismissSetupWizard() {
+        setupWizardDismissedThisSession = true
+        _uiState.update { it.copy(showSetupWizard = false) }
+    }
+
     fun refreshGestureServiceStatus() {
         val shizuku = ShizukuTaskEngine.getStatus(appContext)
+        val isHome = checkIsDefaultHomeApp()
         _uiState.update {
             it.copy(
                 isGestureServiceActive = OmarchyGestureService.isServiceRunning,
+                isDefaultHomeApp = isHome,
+                showSetupWizard = !isHome && !setupWizardDismissedThisSession,
                 shizukuStatus = shizuku,
             )
         }
@@ -763,9 +789,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showToast("web app closed")
         } else if (ShizukuTaskEngine.isReady()) {
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                ShizukuTaskEngine.removeTaskForPackage(appContext, packageName)
+                val removed = ShizukuTaskEngine.removeTaskForPackage(appContext, packageName)
+                showToast(
+                    if (removed) "closed ${ws?.label ?: "app"} (os + ram)" else "closed ${ws?.label ?: "workspace"}",
+                )
             }
-            showToast("closed ${ws?.label ?: "app"} (os + ram)")
         } else {
             OmarchyGestureService.killBackgroundApp(appContext, packageName)
             showToast("closed ${ws?.label ?: "workspace"}")
