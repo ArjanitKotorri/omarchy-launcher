@@ -266,8 +266,10 @@ class OmarchyGestureService : AccessibilityService() {
             // Leaving System Overview -> reset per-visit Recents tracker
             seenPackagesInRecents.clear()
 
-            // If Home launcher itself is foreground, cleanly stay in Home mode
-            if (MainActivity.isHomeForeground) {
+            // Only treat Home as foreground when the active focused window is NOT a third-party app!
+            // (Freeform-shrunk apps sit above MainActivity without triggering MainActivity.onPause().)
+            val thirdPartyFocused = activePkg != null && activePkg != packageName && !isSystemOverviewPackage(activePkg)
+            if (MainActivity.isHomeForeground && !thirdPartyFocused) {
                 isSystemOverviewOpen = false
                 isInThirdPartyApp = false
                 refreshAppChromeVisibility()

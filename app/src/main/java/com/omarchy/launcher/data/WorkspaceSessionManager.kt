@@ -371,17 +371,7 @@ object WorkspaceSessionManager {
                 } else {
                     context.startActivity(launchIntent)
                 }
-                if (ShizukuTaskEngine.isFreeformShrinkEnabled(context) && ShizukuTaskEngine.isReady()) {
-                    val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-                    mainHandler.postDelayed(
-                        { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, packageName) }.start() },
-                        180L,
-                    )
-                    mainHandler.postDelayed(
-                        { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, packageName) }.start() },
-                        480L,
-                    )
-                }
+                ShizukuTaskEngine.scheduleHyprlandResize(context, packageName)
                 _activeAppPackage.value = packageName
                 OmarchyGestureService.notifyAppLaunched()
                 true

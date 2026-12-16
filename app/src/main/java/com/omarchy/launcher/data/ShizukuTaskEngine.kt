@@ -53,15 +53,13 @@ object ShizukuTaskEngine {
         if (hiddenApiUnlocked) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching {
+                // Prefix exemptions (NO trailing ';') so $Stub and $Stub$Proxy are also unlocked!
                 HiddenApiBypass.addHiddenApiExemptions(
-                    "Landroid/app/IActivityTaskManager;",
-                    "Landroid/app/IActivityTaskManager\$Stub;",
-                    "Landroid/app/IActivityManager;",
-                    "Landroid/app/IActivityManager\$Stub;",
-                    "Landroid/app/ActivityOptions;",
-                    "Landroid/content/pm/IPackageManager;",
-                    "Landroid/content/pm/IPackageManager\$Stub;",
-                    "Landroid/content/pm/ParceledListSlice;",
+                    "Landroid/app/IActivityTaskManager",
+                    "Landroid/app/IActivityManager",
+                    "Landroid/app/ActivityOptions",
+                    "Landroid/content/pm/IPackageManager",
+                    "Landroid/content/pm/ParceledListSlice",
                 )
             }
         }
@@ -376,7 +374,7 @@ object ShizukuTaskEngine {
         val dm = context.resources.displayMetrics
         val density = dm.density
         val sideGap = (8.5f * density).toInt()
-        val vertGap = (6f * density).toInt()
+        val vertGap = (7f * density).toInt()
         val statusResId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusPx = if (statusResId > 0) context.resources.getDimensionPixelSize(statusResId) else 0
         val topBarPx = maxOf(statusPx, (42f * density).toInt())
@@ -420,38 +418,92 @@ object ShizukuTaskEngine {
 
     /**
      * Forces the target app's Freeform window to the exact Hyprland tiled bounds
-     * (`HyprlandFrameView.innerRect`) via `IActivityTaskManager.resizeTask(taskId, bounds, 0)`.
+     * (`HyprlandFrameView.innerRect`) via `IActivityTaskManager.resizeTask(taskId, bounds, RESIZE_MODE_FORCED)`.
      * Fixes Android 14/HyperOS overriding `setLaunchBounds` with a small default floating box!
      */
     @Suppress("DEPRECATION", "UNCHECKED_CAST")
     fun resizePackageToHyprlandBounds(context: Context, packageName: String): Boolean {
-        if (!isFreeformShrinkEnabled(context) || !isReady()) return false
-        val atm = getActivityTaskManager() ?: return false
+        if (!isFreeformShrinkEnabled(context) || !isReady()) {
+            android.util.Log.w("OmarchyResize", "skip $packageName: enabled=${isFreeformShrinkEnabled(context)} ready=${isReady()}")
+            return false
+        }
+        val atm = getActivityTaskManager() ?: run {
+            android.util.Log.w("OmarchyResize", "atm is null for $packageName")
+            return false
+        }
         val bounds = computeHyprlandWindowBounds(context)
         return runCatching {
-            val getMethod = atm.javaClass.getMethod(
-                "getRecentTasks",
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-            )
-            val slice = getMethod.invoke(atm, 16, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
-            val tasks = if (slice != null) {
-                (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
-            } else {
-                emptyList()
+            var taskId = -1
+
+            // 1. Check live running tasks first (catches newly launched Freeform tasks immediately)
+            runCatching {
+                val getTasks = atm.javaClass.getMethod("getTasks", Int::class.javaPrimitiveType)
+                val running = (getTasks.invoke(atm, 16) as? List<ActivityManager.RunningTaskInfo>).orEmpty()
+                val match = running.firstOrNull { r ->
+                    r.topActivity?.packageName == packageName || r.baseActivity?.packageName == packageName
+                }
+                if (match != null) {
+                    taskId = match.taskId
+                }
+            }.onFailure {
+                android.util.Log.w("OmarchyResize", "getTasks failed: $it")
             }
-            val match = tasks.firstOrNull { extractPackageName(it) == packageName } ?: return false
-            val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) match.taskId else match.persistentId
-            if (id < 0) return false
-            val resize = atm.javaClass.getMethod(
+
+            // 2. Fallback to getRecentTasks
+            if (taskId < 0) {
+                val getMethod = atm.javaClass.getMethod(
+                    "getRecentTasks",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                )
+                val slice = getMethod.invoke(atm, 16, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
+                val tasks = if (slice != null) {
+                    (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
+                } else {
+                    emptyList()
+                }
+                val match = tasks.firstOrNull { extractPackageName(it) == packageName }
+                if (match != null) {
+                    taskId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) match.taskId else match.persistentId
+                }
+            }
+
+            if (taskId < 0) {
+                android.util.Log.w("OmarchyResize", "no taskId found for $packageName")
+                return false
+            }
+
+            val atmIface = Class.forName("android.app.IActivityTaskManager")
+            val resize = atmIface.getMethod(
                 "resizeTask",
                 Int::class.javaPrimitiveType,
                 Rect::class.java,
                 Int::class.javaPrimitiveType,
             )
-            resize.invoke(atm, id, bounds, 0)
+            // RESIZE_MODE_FORCED (2) is the exact mode `am task resize` uses on Android 14/15
+            runCatching { resize.invoke(atm, taskId, bounds, 2) }
+                .onFailure { e1 ->
+                    android.util.Log.w("OmarchyResize", "resizeTask(mode=2) failed for $packageName#$taskId: $e1")
+                    resize.invoke(atm, taskId, bounds, 0)
+                }
+            android.util.Log.i("OmarchyResize", "resized $packageName#$taskId -> $bounds")
             true
+        }.onFailure { e ->
+            android.util.Log.e("OmarchyResize", "resizePackageToHyprlandBounds failed for $packageName: $e", e)
         }.getOrDefault(false)
+    }
+
+    /** Schedules 3 quick one-shot resize passes right after launching an app (0% idle overhead). */
+    fun scheduleHyprlandResize(context: Context, packageName: String) {
+        if (!isFreeformShrinkEnabled(context) || !isReady()) return
+        val appCtx = context.applicationContext
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        for (delayMs in longArrayOf(100L, 280L, 600L)) {
+            mainHandler.postDelayed(
+                { Thread { resizePackageToHyprlandBounds(appCtx, packageName) }.start() },
+                delayMs,
+            )
+        }
     }
 }

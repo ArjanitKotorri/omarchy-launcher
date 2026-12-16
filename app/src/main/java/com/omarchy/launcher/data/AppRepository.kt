@@ -58,12 +58,9 @@ class AppRepository(private val context: Context) {
             } else {
                 context.startActivity(intent)
             }
-            if (ShizukuTaskEngine.isFreeformShrinkEnabled(context) && ShizukuTaskEngine.isReady()) {
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                    { Thread { ShizukuTaskEngine.resizePackageToHyprlandBounds(context, app.packageName) }.start() },
-                    220L,
-                )
-            }
+            ShizukuTaskEngine.scheduleHyprlandResize(context, app.packageName)
+            WorkspaceSessionManager.onAppOpened(context, app.packageName)
+            com.omarchy.launcher.gesture.OmarchyGestureService.notifyAppLaunched()
             true
         }.getOrDefault(false)
     }
