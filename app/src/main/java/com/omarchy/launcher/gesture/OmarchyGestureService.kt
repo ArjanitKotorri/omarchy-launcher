@@ -803,15 +803,57 @@ class OmarchyGestureService : AccessibilityService() {
                 }
             }
 
-            // Dynamic Open App Workspaces (`2`, `3`, `4`, `5`, `6`...) with full left-half length!
+            // Dynamic Open App Workspaces (`2`, `3`, `4`, ... unlimited!) with an infinite sliding window
+            // that ALWAYS keeps the active workspace number visible and highlighted!
             val rightArrowReserve = if (openApps.isNotEmpty() || isInThirdPartyApp) dp(13f) else dp(4f)
             val maxWsX = notchLeftEdge - rightArrowReserve
-            for (ws in openApps) {
+            val availableW = (maxWsX - cursorX).coerceAtLeast(0f)
+
+            // Determine the contiguous slice of `openApps` that fits inside `availableW`
+            // while guaranteeing the active app workspace is ALWAYS inside the visible slice.
+            val visibleApps = if (openApps.isEmpty()) {
+                emptyList()
+            } else {
+                val itemWidths = openApps.map { ws ->
+                    val isCurr = isInThirdPartyApp && ws.number == activeNum
+                    val p = if (isCurr) accentTextPaint else dimTextPaint
+                    p.measureText("${ws.number}") + dp(12f)
+                }
+                val activeIdx = openApps.indexOfFirst { isInThirdPartyApp && it.number == activeNum }
+                var startIdx = if (activeIdx >= 0) activeIdx else 0
+                var endIdx = startIdx
+                var usedW = itemWidths[startIdx]
+
+                // Expand symmetrically around activeIdx (preferring right then left, or left-to-right if on Home)
+                if (activeIdx < 0) {
+                    while (endIdx + 1 < openApps.size && usedW + itemWidths[endIdx + 1] <= availableW) {
+                        endIdx++
+                        usedW += itemWidths[endIdx]
+                    }
+                } else {
+                    var expanded = true
+                    while (expanded) {
+                        expanded = false
+                        if (endIdx + 1 < openApps.size && usedW + itemWidths[endIdx + 1] <= availableW) {
+                            endIdx++
+                            usedW += itemWidths[endIdx]
+                            expanded = true
+                        }
+                        if (startIdx - 1 >= 0 && usedW + itemWidths[startIdx - 1] <= availableW) {
+                            startIdx--
+                            usedW += itemWidths[startIdx]
+                            expanded = true
+                        }
+                    }
+                }
+                openApps.subList(startIdx, endIdx + 1)
+            }
+
+            for (ws in visibleApps) {
                 val label = "${ws.number}"
                 val isCurrent = isInThirdPartyApp && ws.number == activeNum
                 val paint = if (isCurrent) accentTextPaint else dimTextPaint
                 val textW = paint.measureText(label)
-                if (cursorX + textW + dp(6f) > maxWsX) break
                 canvas.drawText(label, cursorX + dp(3f), baseline, paint)
                 workspaceHitZones += RectF(cursorX, 0f, cursorX + textW + dp(8f), h) to ws.number
                 cursorX += textW + dp(12f)

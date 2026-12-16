@@ -63,8 +63,17 @@ object WorkspaceSessionManager {
             packageName == "com.miui.home" ||
             packageName == "com.mi.android.globallauncher" ||
             packageName.contains("inputmethod") ||
-            packageName.contains("keyboard")
+            packageName.contains("keyboard") ||
+            packageName.contains("permissioncontroller") ||
+            packageName.contains("packageinstaller") ||
+            packageName.contains("intentresolver")
         ) {
+            return
+        }
+
+        // Only register real launchable user apps (never non-launchable system overlays/dialogs
+        // that would block `‹` / `›` workspace switching!)
+        if (!explicitLaunch && context.packageManager.getLaunchIntentForPackage(packageName) == null) {
             return
         }
 
@@ -91,8 +100,7 @@ object WorkspaceSessionManager {
                 number = 2 + current.size,
                 packageName = packageName,
                 label = resolvedLabel,
-            )).takeLast(6) // Keep Waybar clean (up to 6 active app workspaces)
-                .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+            )).mapIndexed { idx, item -> item.copy(number = 2 + idx) }
 
             _openWorkspaces.value = nextList
         }
@@ -117,8 +125,7 @@ object WorkspaceSessionManager {
                 label = title.ifBlank { url.removePrefix("https://").removePrefix("http://") },
                 webUrl = url,
                 themeSlug = themeSlug,
-            )).takeLast(6)
-                .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+            )).mapIndexed { idx, item -> item.copy(number = 2 + idx) }
             _openWorkspaces.value = nextList
         }
         _activeAppPackage.value = key
@@ -198,17 +205,35 @@ object WorkspaceSessionManager {
 
     /** Cycles horizontally across `[0 (N), 1 (Home), 2, 3, 4...]` when swiping left/right or tapping ‹ / ›! */
     fun cycleWorkspace(context: Context, delta: Int) {
-        val ring = listOf(0, 1) + _openWorkspaces.value.map { it.number }
-        val currentNum = getActiveWorkspaceNumber()
-        val idx = ring.indexOf(currentNum).takeIf { it >= 0 } ?: 1
-        val nextIdx = (idx + delta).coerceIn(0, ring.lastIndex)
-        if (nextIdx == idx) return
-        val targetNum = ring[nextIdx]
-        switchToWorkspaceNumber(context, targetNum)
+        val step = if (delta >= 0) 1 else -1
+        var guard = 0
+        while (guard < 16) {
+            guard++
+            val ring = listOf(0, 1) + _openWorkspaces.value.map { it.number }
+            val currentNum = getActiveWorkspaceNumber()
+            val idx = ring.indexOf(currentNum).takeIf { it >= 0 } ?: 1
+            val nextIdx = (idx + step).coerceIn(0, ring.lastIndex)
+            if (nextIdx == idx) return
+            val targetNum = ring[nextIdx]
+            if (targetNum <= 1) {
+                switchToWorkspaceNumber(context, targetNum)
+                return
+            }
+            val target = _openWorkspaces.value.find { it.number == targetNum } ?: return
+            if (target.webUrl != null || launchPackage(context, target.packageName)) {
+                if (target.webUrl != null) {
+                    switchToWorkspaceNumber(context, targetNum)
+                }
+                return
+            } else {
+                // Target app is no longer launchable -> prune it and keep advancing!
+                closeWorkspace(target.packageName)
+            }
+        }
     }
 
-    fun launchPackage(context: Context, packageName: String) {
-        runCatching {
+    fun launchPackage(context: Context, packageName: String): Boolean {
+        return runCatching {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent != null) {
                 launchIntent.addFlags(
@@ -222,7 +247,10 @@ object WorkspaceSessionManager {
                 context.startActivity(launchIntent, fadeAnim)
                 _activeAppPackage.value = packageName
                 OmarchyGestureService.notifyAppLaunched()
+                true
+            } else {
+                false
             }
-        }
+        }.getOrDefault(false)
     }
 }
