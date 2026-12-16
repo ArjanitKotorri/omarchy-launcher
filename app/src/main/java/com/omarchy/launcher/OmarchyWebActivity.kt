@@ -102,14 +102,19 @@ class OmarchyWebActivity : ComponentActivity() {
             var loadProgress by remember { mutableIntStateOf(0) }
             var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
+            val topSafeDp = remember {
+                val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+                val statusPx = if (resId > 0) resources.getDimensionPixelSize(resId) else 0
+                val statusDp = statusPx / resources.displayMetrics.density
+                maxOf(statusDp, 44f).dp + 12.dp
+            }
+
             OmarchyTheme(palette = palette) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(palette.darkerBackground)
-                        .padding(top = 38.dp, start = 6.dp, end = 6.dp, bottom = 6.dp)
-                        .border(1.5.dp, palette.accent)
-                        .background(palette.background),
+                        .background(palette.background)
+                        .padding(top = topSafeDp, start = 9.dp, end = 9.dp, bottom = 8.dp),
                 ) {
                     // Sleek Omarchy Web App Header Bar
                     Row(
