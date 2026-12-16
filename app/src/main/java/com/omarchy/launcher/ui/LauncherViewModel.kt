@@ -912,6 +912,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Restores a Display-0 fullscreen app back into live Hyprland VirtualDisplay tiling (with 8.5dp gaps). */
+    fun reTileWorkspace(packageName: String) {
+        closeOverlays()
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
+        val ws = WorkspaceSessionManager.openWorkspaces.value.find { it.packageName == packageName }
+        val wsNum = ws?.number ?: 2
+        if (ShizukuTaskEngine.isReady()) {
+            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                ShizukuTaskEngine.removeTaskForPackage(appContext, packageName)
+                kotlinx.coroutines.delay(90L)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    WorkspaceSessionManager.switchToWorkspaceNumber(appContext, wsNum)
+                    setWorkspace(wsNum)
+                    showToast("restored hyprland gaps")
+                }
+            }
+        } else {
+            setWorkspace(wsNum)
+        }
+    }
+
     fun closeDynamicWorkspace(packageName: String) {
         val ws = WorkspaceSessionManager.openWorkspaces.value.find { it.packageName == packageName }
         com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(packageName)

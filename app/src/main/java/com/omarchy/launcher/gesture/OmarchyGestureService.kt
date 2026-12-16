@@ -452,7 +452,7 @@ class OmarchyGestureService : AccessibilityService() {
         }
 
         val swipeDownThreshold = dp(24f)
-        val swipeHorizThreshold = dp(48f)
+        val swipeHorizThreshold = dp(30f)
         var downX = 0f
         var downY = 0f
         var gestureHandled = false
@@ -533,22 +533,10 @@ class OmarchyGestureService : AccessibilityService() {
         val showBorder = appBorderEnabled && isInThirdPartyApp && !isSystemOverviewOpen
         // Single Permanent Waybar: stays rock-solid across BOTH Home Desktop AND every open app!
         val showWaybar = !isSystemOverviewOpen
-        // Side-border workspace arrows (`‹` / `›`): shown ONLY inside open apps right on the
-        // Hyprland outer border spacing so you can jump smoothly between workspaces without
-        // fighting Android's swipe gestures!
-        val activeNum = WorkspaceSessionManager.getActiveWorkspaceNumber()
-        val maxWsNum = WorkspaceSessionManager.openWorkspaces.value.maxOfOrNull { it.number } ?: 1
-        val showLeftArrow = isInThirdPartyApp && !isSystemOverviewOpen && activeNum > 0
-        val showRightArrow = isInThirdPartyApp && !isSystemOverviewOpen && activeNum < maxWsNum
-
-        leftNavArrowView?.let { v ->
-            v.updateStyle(activeAccentColor, activeBarBgColor)
-            v.visibility = if (showLeftArrow) View.VISIBLE else View.GONE
-        }
-        rightNavArrowView?.let { v ->
-            v.updateStyle(activeAccentColor, activeBarBgColor)
-            v.visibility = if (showRightArrow) View.VISIBLE else View.GONE
-        }
+        // Side arrow buttons permanently hidden — workspace carousel switching is now 100% gesture-driven
+        // (swipe left/right along the bottom carousel bar or the top Waybar) with zero app obstruction!
+        leftNavArrowView?.visibility = View.GONE
+        rightNavArrowView?.visibility = View.GONE
         appBorderView?.let { v ->
             v.updateStyle(activeAccentColor, activeGapColor, activeWallpaperBitmap)
             v.visibility = if (showBorder) View.VISIBLE else View.GONE
@@ -1033,8 +1021,8 @@ class OmarchyGestureService : AccessibilityService() {
             val h = height.toFloat()
             if (w <= 0f || h <= topBarHeight) return
 
-            // For Display-0 fullscreen apps (banking / camera / popped fullscreen), draw a razor-thin
-            // 1.5dp sharp-cornered (0dp radius!) neon Hyprland edge rim so ZERO pixels are clipped or rounded!
+            // For Display-0 fullscreen apps: sharp 0dp top corners flush with the Waybar,
+            // and hardware-matched rounded bottom corners hugging the phone's curved AMOLED display!
             val rim = dp(1f)
             innerRect.set(
                 rim,
@@ -1042,8 +1030,23 @@ class OmarchyGestureService : AccessibilityService() {
                 w - rim,
                 h - rim,
             )
+            val bottomCornerR = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val hwRadius = rootWindowInsets
+                    ?.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT)
+                    ?.radius
+                    ?.toFloat()
+                if (hwRadius != null && hwRadius > 0f) (hwRadius - rim).coerceAtLeast(dp(16f)) else dp(32f)
+            } else {
+                dp(32f)
+            }
+            outerPath.reset()
+            outerPath.addRoundRect(
+                innerRect,
+                floatArrayOf(0f, 0f, 0f, 0f, bottomCornerR, bottomCornerR, bottomCornerR, bottomCornerR),
+                Path.Direction.CW,
+            )
             borderPaint.strokeWidth = dp(2f)
-            canvas.drawRect(innerRect, borderPaint)
+            canvas.drawPath(outerPath, borderPaint)
         }
     }
 
@@ -1154,28 +1157,9 @@ class OmarchyGestureService : AccessibilityService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachEdgeZones() {
-        val bottomThickness = dpInt(14)
-        // Width matches the 8.5dp outer Hyprland spacing strictly outside the app border
-        val arrowW = dpInt(9)
-        val arrowH = dpInt(64)
-
-        val leftArrow = SideNavArrowView(this, isLeft = true).apply { visibility = View.GONE }
-        val rightArrow = SideNavArrowView(this, isLeft = false).apply { visibility = View.GONE }
-        leftNavArrowView = leftArrow
-        rightNavArrowView = rightArrow
-
-        addOverlay(
-            view = leftArrow,
-            width = arrowW,
-            height = arrowH,
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL,
-        )
-        addOverlay(
-            view = rightArrow,
-            width = arrowW,
-            height = arrowH,
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL,
-        )
+        // Generous 22dp invisible bottom carousel rail — swipe left/right anywhere along the bottom edge
+        // to glide between workspaces (N <-> 1 <-> 2 <-> 3...) like a carousel without obstructing apps!
+        val bottomThickness = dpInt(22)
         addOverlay(
             view = createBottomEdgeView(),
             width = WindowManager.LayoutParams.MATCH_PARENT,
@@ -1205,9 +1189,31 @@ class OmarchyGestureService : AccessibilityService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun createBottomEdgeView(): View {
-        val view = View(this)
-        val swipeUpThreshold = dp(42f)
-        val swipeHorizThreshold = dp(48f)
+        val view = object : View(this) {
+            private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+            }
+            private val pillRect = RectF()
+            override fun onDraw(canvas: Canvas) {
+                if (WorkspaceSessionManager.openWorkspaces.value.isEmpty() && !isInThirdPartyApp) return
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val pillW = dp(52f)
+                val pillH = dp(3f)
+                val left = (w - pillW) / 2f
+                val top = h - dp(7f) - pillH
+                pillPaint.color = Color.argb(
+                    95,
+                    Color.red(activeAccentColor),
+                    Color.green(activeAccentColor),
+                    Color.blue(activeAccentColor),
+                )
+                pillRect.set(left, top, left + pillW, top + pillH)
+                canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, pillPaint)
+            }
+        }
+        val swipeUpThreshold = dp(40f)
+        val swipeHorizThreshold = dp(28f)
         var downX = 0f
         var downY = 0f
         var holdTriggered = false
@@ -1263,7 +1269,7 @@ class OmarchyGestureService : AccessibilityService() {
                             ratio < 0.25f -> launchOmarchyOverlay(MainActivity.OVERLAY_WALKER)
                             ratio > 0.75f -> launchOmarchyOverlay(MainActivity.OVERLAY_MENU)
                             else -> {
-                                if (isInThirdPartyApp) {
+                                if (isInThirdPartyApp || activeHomePage >= 2) {
                                     WorkspaceSessionManager.switchToWorkspaceNumber(this, 1)
                                 } else {
                                     performGlobalAction(GLOBAL_ACTION_HOME)

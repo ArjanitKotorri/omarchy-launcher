@@ -234,6 +234,13 @@ object HyprlandCompositorManager {
         releaseSession(packageName)
     }
 
+    fun isSessionBypassed(packageName: String): Boolean = sessionNativeBypass.contains(packageName)
+
+    /** Restores a previously popped-out fullscreen app back into Hyprland VirtualDisplay tiling (with gaps). */
+    fun clearNativeBypass(packageName: String) {
+        sessionNativeBypass.remove(packageName)
+    }
+
     fun getDisplayId(packageName: String): Int = sessions[packageName]?.displayId ?: -1
 
     fun attachSurfaceAndLaunch(

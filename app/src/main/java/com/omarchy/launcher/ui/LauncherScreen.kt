@@ -593,6 +593,7 @@ fun LauncherScreen(
                     viewModel.switchToDynamicWorkspace(ws.number)
                 },
                 onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                onReTileWorkspace = viewModel::reTileWorkspace,
                 onClearAllWorkspaces = viewModel::clearAllWorkspaces,
                 onShizukuAction = viewModel::handleShizukuAction,
                 onOpenSystemRecents = viewModel::openSystemRecents,

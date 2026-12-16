@@ -62,6 +62,7 @@ fun WindowSwitcherOverlay(
     onSelectBaseWorkspace: (Int) -> Unit,
     onSwitchToDynamicWorkspace: (DynamicAppWorkspace) -> Unit,
     onCloseDynamicWorkspace: (String) -> Unit,
+    onReTileWorkspace: (String) -> Unit = {},
     onClearAllWorkspaces: () -> Unit,
     onShizukuAction: () -> Unit = {},
     onOpenSystemRecents: () -> Unit,
@@ -258,6 +259,24 @@ fun WindowSwitcherOverlay(
                                         ),
                                         color = c.cyan,
                                     )
+                                } else if (com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(ws.packageName)) {
+                                    // 1-tap restore Hyprland tiled gaps for any app popped to fullscreen!
+                                    Box(
+                                        modifier = Modifier
+                                            .background(c.accent.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                                            .border(0.75.dp, c.accent, RoundedCornerShape(4.dp))
+                                            .clickable { onReTileWorkspace(ws.packageName) }
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            text = "TILE",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = c.accent,
+                                        )
+                                    }
                                 }
 
                                 Icon(

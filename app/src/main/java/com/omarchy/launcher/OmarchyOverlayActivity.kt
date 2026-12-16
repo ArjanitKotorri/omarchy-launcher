@@ -191,6 +191,10 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 finishCleanly()
                             },
                             onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
+                            onReTileWorkspace = { pkg ->
+                                viewModel.reTileWorkspace(pkg)
+                                finishCleanly()
+                            },
                             onClearAllWorkspaces = {
                                 viewModel.clearAllWorkspaces()
                                 finishCleanly()
