@@ -133,6 +133,17 @@ class MainActivity : ComponentActivity() {
         isHomeForeground = false
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            val s = viewModel.uiState.value
+            applySystemBarVisibility(
+                showNavBar = s.preferences.showSystemNavBar,
+                isDarkTheme = s.activePalette.isDark,
+            )
+        }
+    }
+
     override fun onDestroy() {
         runCatching { Shizuku.removeRequestPermissionResultListener(shizukuPermListener) }
         super.onDestroy()

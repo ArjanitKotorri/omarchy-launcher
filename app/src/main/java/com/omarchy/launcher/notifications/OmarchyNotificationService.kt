@@ -1,13 +1,16 @@
 package com.omarchy.launcher.notifications
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.compose.runtime.Immutable
@@ -158,8 +161,40 @@ class OmarchyNotificationService : NotificationListenerService() {
             runCatching { instance?.cancelAllNotifications() }
         }
 
-        fun open(notification: OmarchyNotification) {
-            runCatching { notification.contentIntent?.send() }
+        fun open(context: Context, notification: OmarchyNotification) {
+            val pi = notification.contentIntent
+            val opened = if (pi != null) {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val opts = ActivityOptions.makeBasic()
+                            .setPendingIntentBackgroundActivityStartMode(
+                                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                            )
+                            .toBundle()
+                        pi.send(context, 0, null, null, null, null, opts)
+                    } else {
+                        pi.send()
+                    }
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+
+            if (!opened) {
+                // Fallback: open the source app directly if PendingIntent was null or blocked
+                runCatching {
+                    val launch = context.packageManager.getLaunchIntentForPackage(notification.packageName)
+                    if (launch != null) {
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                        context.startActivity(launch)
+                    }
+                }
+            }
+
+            if (notification.isClearable) {
+                dismiss(notification.key)
+            }
         }
 
         fun mediaPlayPause() {

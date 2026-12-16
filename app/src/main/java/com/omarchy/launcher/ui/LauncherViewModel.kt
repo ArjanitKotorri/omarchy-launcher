@@ -969,7 +969,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openNotification(item: OmarchyNotification) {
         closeOverlays()
-        OmarchyNotificationService.open(item)
+        OmarchyNotificationService.open(appContext, item)
     }
 
     fun dismissNotification(key: String) {
