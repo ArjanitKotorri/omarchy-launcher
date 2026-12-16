@@ -24,6 +24,7 @@ import com.omarchy.launcher.ui.OmarchyOverlayMotion
 import com.omarchy.launcher.ui.clock.ClockCalendarPopup
 import com.omarchy.launcher.ui.dock.DockEditorModal
 import com.omarchy.launcher.ui.menu.OmarchyMenu
+import com.omarchy.launcher.ui.theme.CommunityThemesModal
 import com.omarchy.launcher.ui.theme.CustomThemeCreatorModal
 import com.omarchy.launcher.ui.notifications.NotificationsPanel
 import com.omarchy.launcher.ui.switcher.WindowSwitcherOverlay
@@ -91,7 +92,9 @@ class OmarchyOverlayActivity : ComponentActivity() {
                 state.isWeatherOpen ||
                 state.isNotificationsOpen ||
                 state.isSwitcherOpen ||
-                state.isDockEditorOpen
+                state.isDockEditorOpen ||
+                state.isThemeCreatorOpen ||
+                state.isCommunityThemesOpen
 
             LaunchedEffect(anyOpen) {
                 if (visible && !anyOpen && !isClosing) {
@@ -185,6 +188,19 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             },
                             onDismiss = dismissAndClose,
                         )
+                        state.isCommunityThemesOpen -> CommunityThemesModal(
+                            themes = state.communityThemes,
+                            isLoading = state.isLoadingCommunityThemes,
+                            installingSlug = state.installingThemeSlug,
+                            installedSlugs = state.themes.map { it.slug }.toSet(),
+                            onInstallTheme = viewModel::installCommunityTheme,
+                            onViewUrl = { title, url ->
+                                viewModel.openWebUrl(title, url)
+                                finishCleanly()
+                            },
+                            onRefresh = viewModel::refreshCommunityThemes,
+                            onDismiss = dismissAndClose,
+                        )
                         state.isDockEditorOpen -> DockEditorModal(
                             dockApps = state.effectiveDockApps,
                             allApps = state.apps.filterNot { it.packageName in state.preferences.hiddenPackages },
@@ -230,7 +246,14 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onToggleAppBorder = viewModel::toggleAppWindowBorder,
                             onToggleWaybarTransparent = viewModel::toggleWaybarTransparent,
                             onOpenThemeCreator = viewModel::openThemeCreator,
+                            onOpenCommunityThemes = viewModel::openCommunityThemes,
                             onDeleteCustomTheme = viewModel::deleteCustomTheme,
+                            onUninstallApp = { pkg ->
+                                viewModel.uninstallApp(pkg)
+                                finishCleanly()
+                            },
+                            onToggleHideApp = viewModel::toggleHideApp,
+                            onRemoveFeedSource = viewModel::removeFeedSource,
                             onOpenWidgets = viewModel::toggleWidgets,
                             onOpenCalendar = viewModel::toggleCalendar,
                             onOpenWeather = viewModel::openWeather,

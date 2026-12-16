@@ -112,4 +112,13 @@ class AppRepository(private val context: Context) {
             .distinctBy { it.packageName }
             .take(12)
     }
+
+    fun uninstallApp(packageName: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
 }

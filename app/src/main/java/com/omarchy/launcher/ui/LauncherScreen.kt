@@ -68,6 +68,7 @@ import com.omarchy.launcher.ui.bar.OmarchyTopBar
 import com.omarchy.launcher.ui.clock.ClockCalendarPopup
 import com.omarchy.launcher.ui.dock.DockEditorModal
 import com.omarchy.launcher.ui.menu.OmarchyMenu
+import com.omarchy.launcher.ui.theme.CommunityThemesModal
 import com.omarchy.launcher.ui.theme.CustomThemeCreatorModal
 import com.omarchy.launcher.ui.notifications.NotificationsPanel
 import com.omarchy.launcher.ui.switcher.WindowSwitcherOverlay
@@ -132,6 +133,8 @@ fun LauncherScreen(
                 state.isNotificationsOpen,
                 state.isSwitcherOpen,
                 state.isDockEditorOpen,
+                state.isThemeCreatorOpen,
+                state.isCommunityThemesOpen,
             ) {
                 var startX = 0f
                 detectVerticalDragGestures(
@@ -148,7 +151,9 @@ fun LauncherScreen(
                             !state.isWeatherOpen &&
                             !state.isNotificationsOpen &&
                             !state.isSwitcherOpen &&
-                            !state.isDockEditorOpen
+                            !state.isDockEditorOpen &&
+                            !state.isThemeCreatorOpen &&
+                            !state.isCommunityThemesOpen
                         // Only handle desktop vertical gestures on Home Desktop (page 1),
                         // so vertical scrolling on Feeds (N) never triggers Walker or Notifications!
                         if (noOverlay && workspacePagerState.currentPage == 1) {
@@ -664,7 +669,11 @@ fun LauncherScreen(
                 onToggleAppBorder = viewModel::toggleAppWindowBorder,
                 onToggleWaybarTransparent = viewModel::toggleWaybarTransparent,
                 onOpenThemeCreator = viewModel::openThemeCreator,
+                onOpenCommunityThemes = viewModel::openCommunityThemes,
                 onDeleteCustomTheme = viewModel::deleteCustomTheme,
+                onUninstallApp = viewModel::uninstallApp,
+                onToggleHideApp = viewModel::toggleHideApp,
+                onRemoveFeedSource = viewModel::removeFeedSource,
                 onOpenWidgets = viewModel::toggleWidgets,
                 onOpenCalendar = viewModel::toggleCalendar,
                 onOpenWeather = viewModel::openWeather,
@@ -695,6 +704,20 @@ fun LauncherScreen(
         OmarchyOverlayMotion(visible = state.isThemeCreatorOpen) {
             CustomThemeCreatorModal(
                 onSave = viewModel::saveCustomTheme,
+                onDismiss = viewModel::closeOverlays,
+            )
+        }
+
+        // Omarchy Community Themes Explorer (omarchy.org/themes)
+        OmarchyOverlayMotion(visible = state.isCommunityThemesOpen) {
+            CommunityThemesModal(
+                themes = state.communityThemes,
+                isLoading = state.isLoadingCommunityThemes,
+                installingSlug = state.installingThemeSlug,
+                installedSlugs = state.themes.map { it.slug }.toSet(),
+                onInstallTheme = viewModel::installCommunityTheme,
+                onViewUrl = viewModel::openWebUrl,
+                onRefresh = viewModel::refreshCommunityThemes,
                 onDismiss = viewModel::closeOverlays,
             )
         }

@@ -20,6 +20,8 @@ import com.omarchy.launcher.data.AppInfo
 import com.omarchy.launcher.data.AppRepository
 import com.omarchy.launcher.data.CityWeather
 import com.omarchy.launcher.data.CommandEngine
+import com.omarchy.launcher.data.CommunityThemeEntry
+import com.omarchy.launcher.data.CommunityThemeRepository
 import com.omarchy.launcher.data.DynamicAppWorkspace
 import com.omarchy.launcher.data.FeedPost
 import com.omarchy.launcher.data.FeedRepository
@@ -29,6 +31,7 @@ import com.omarchy.launcher.data.ReminderItem
 import com.omarchy.launcher.data.WalkerResult
 import com.omarchy.launcher.data.WeatherCity
 import com.omarchy.launcher.data.WeatherRepository
+import com.omarchy.launcher.data.WebAppIconCache
 import com.omarchy.launcher.data.WebAppItem
 import com.omarchy.launcher.data.WorkspaceSessionManager
 import com.omarchy.launcher.gesture.OmarchyGestureService
@@ -65,6 +68,10 @@ data class LauncherUiState(
     val isWeatherOpen: Boolean = false,
     val isNotificationsOpen: Boolean = false,
     val isThemeCreatorOpen: Boolean = false,
+    val isCommunityThemesOpen: Boolean = false,
+    val communityThemes: List<CommunityThemeEntry> = emptyList(),
+    val isLoadingCommunityThemes: Boolean = false,
+    val installingThemeSlug: String? = null,
     val recentApps: List<AppInfo> = emptyList(),
     val hasUsageStatsPermission: Boolean = false,
     val weatherList: List<CityWeather> = emptyList(),
@@ -400,6 +407,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun removeWebApp(id: String) {
         viewModelScope.launch {
+            WebAppIconCache.deleteIcon(appContext, id)
             preferencesStore.removeWebApp(id)
             showToast("web app removed")
         }
@@ -679,6 +687,83 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun openCommunityThemes() {
+        _uiState.update {
+            it.copy(
+                isCommunityThemesOpen = true,
+                isThemeCreatorOpen = false,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+            )
+        }
+        if (_uiState.value.communityThemes.isEmpty()) {
+            refreshCommunityThemes(forceRefresh = false)
+        }
+    }
+
+    fun refreshCommunityThemes(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingCommunityThemes = true) }
+            val list = CommunityThemeRepository.fetchCatalog(forceRefresh = forceRefresh)
+            _uiState.update {
+                it.copy(
+                    communityThemes = list,
+                    isLoadingCommunityThemes = false,
+                )
+            }
+        }
+    }
+
+    fun installCommunityTheme(entry: CommunityThemeEntry) {
+        val alreadyInstalled = _uiState.value.themes.any { it.slug == entry.slug }
+        if (alreadyInstalled) {
+            setTheme(entry.slug)
+            closeOverlays()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(installingThemeSlug = entry.slug) }
+            val installed = CommunityThemeRepository.installTheme(appContext, entry)
+            _uiState.update { it.copy(installingThemeSlug = null) }
+            if (installed != null) {
+                preferencesStore.saveCustomTheme(installed)
+                closeOverlays()
+                showToast("installed -> ${entry.name}")
+            } else {
+                showToast("install failed (check internet)")
+            }
+        }
+    }
+
+    fun openWebUrl(title: String, url: String) {
+        closeOverlays()
+        OmarchyWebActivity.launch(
+            context = appContext,
+            url = url,
+            title = title,
+            themeSlug = _uiState.value.activePalette.slug,
+        )
+    }
+
+    fun uninstallApp(packageName: String) {
+        closeOverlays()
+        appRepository.uninstallApp(packageName)
+    }
+
+    fun toggleHideApp(packageName: String) {
+        val wasHidden = packageName in _uiState.value.preferences.hiddenPackages
+        viewModelScope.launch {
+            preferencesStore.toggleHidden(packageName)
+            showToast(if (wasHidden) "app restored" else "app hidden")
+        }
+    }
+
     fun closeOverlays() {
         _uiState.update {
             it.copy(
@@ -691,6 +776,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isWeatherOpen = false,
                 isNotificationsOpen = false,
                 isThemeCreatorOpen = false,
+                isCommunityThemesOpen = false,
                 weatherSearchResults = emptyList(),
                 searchQuery = "",
             )

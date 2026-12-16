@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.omarchy.launcher.data.WalkerResult
+import com.omarchy.launcher.data.rememberWebAppIcon
 import com.omarchy.launcher.theme.LocalOmarchyColors
 
 /**
@@ -218,6 +219,7 @@ fun WalkerOverlay(
                         }
 
                         is WalkerResult.WebAppMatch -> {
+                            val webIcon = rememberWebAppIcon(item.webApp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -227,19 +229,29 @@ fun WalkerOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .background(c.cyan.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
-                                        .border(1.dp, c.cyan.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Public,
-                                        contentDescription = null,
-                                        tint = c.cyan,
-                                        modifier = Modifier.size(15.dp),
+                                if (webIcon != null) {
+                                    Image(
+                                        bitmap = webIcon,
+                                        contentDescription = item.webApp.name,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(6.dp)),
                                     )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .background(c.cyan.copy(alpha = 0.18f), RoundedCornerShape(6.dp))
+                                            .border(1.dp, c.cyan.copy(alpha = 0.6f), RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = c.cyan,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = item.webApp.name,

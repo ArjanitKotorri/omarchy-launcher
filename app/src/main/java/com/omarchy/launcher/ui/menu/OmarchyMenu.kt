@@ -2,6 +2,7 @@ package com.omarchy.launcher.ui.menu
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -71,13 +74,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omarchy.launcher.data.AppInfo
 import com.omarchy.launcher.data.CommandEngine
 import com.omarchy.launcher.data.WebAppItem
+import com.omarchy.launcher.data.rememberWebAppIcon
 import com.omarchy.launcher.theme.LocalOmarchyColors
 import com.omarchy.launcher.ui.LauncherUiState
 
@@ -87,10 +93,19 @@ private enum class MenuSection(val title: String) {
     TRIGGER("Trigger"),
     STYLE("Style"),
     THEMES("Style / Theme"),
+    REMOVE("Remove"),
     GESTURES("Gestures"),
     REMINDERS("Reminders"),
     SETUP("Setup"),
     ABOUT("About"),
+}
+
+private enum class RemoveTab(val label: String) {
+    APPS("Apps"),
+    WEB_APPS("Web Apps"),
+    THEMES("Themes"),
+    FEEDS("Feeds"),
+    REMINDERS("Reminders"),
 }
 
 /**
@@ -113,7 +128,11 @@ fun OmarchyMenu(
     onToggleAppBorder: () -> Unit,
     onToggleWaybarTransparent: () -> Unit = {},
     onOpenThemeCreator: () -> Unit = {},
+    onOpenCommunityThemes: () -> Unit = {},
     onDeleteCustomTheme: (String) -> Unit = {},
+    onUninstallApp: (String) -> Unit = {},
+    onToggleHideApp: (String) -> Unit = {},
+    onRemoveFeedSource: (String) -> Unit = {},
     onOpenWidgets: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenWeather: () -> Unit,
@@ -164,6 +183,8 @@ fun OmarchyMenu(
                 add(SearchableMenuItem(Icons.Rounded.RssFeed, "Feeds / News", "Workspace N", "feeds news rss links articles", c.accent) { onOpenFeeds() })
                 add(SearchableMenuItem(Icons.Rounded.Tune, "Waybar Background", if (state.preferences.waybarTransparent) "Style › Transparent" else "Style › Solid", "waybar bar transparent background clear color topbar", c.accent) { onToggleWaybarTransparent(); onDismiss() })
                 add(SearchableMenuItem(Icons.Rounded.Palette, "Create Custom Theme", "Style › Theme Studio", "create custom theme own wallpaper background photo color maker studio", c.accent) { onOpenThemeCreator() })
+                add(SearchableMenuItem(Icons.Rounded.Public, "Explore omarchy.org/themes", "Style › Community Themes", "explore community themes omarchy.org download install browse store", c.cyan) { onOpenCommunityThemes() })
+                add(SearchableMenuItem(Icons.Rounded.DeleteOutline, "Remove", "Uninstall Apps / Web Apps / Themes / Feeds", "remove delete uninstall hide clean apps themes webapps feeds reminders", c.red) { section = MenuSection.REMOVE; filter = "" })
                 add(SearchableMenuItem(Icons.Rounded.NotificationsNone, "New Reminder", "Reminders › >remind", "remind reminder todo note", c.accent) { onOpenWalker(">remind ") })
                 add(SearchableMenuItem(Icons.Rounded.Home, "Default Home App", "Setup › Launcher", "default home launcher set", c.cyan) { onOpenDefaultHome() })
                 add(SearchableMenuItem(Icons.Rounded.Wifi, "Wi-Fi", "Setup › Network", "wifi internet network wireless", c.blue) { onOpenWifi() })
@@ -386,6 +407,10 @@ fun OmarchyMenu(
                                 section = MenuSection.STYLE
                                 filter = ""
                             },
+                            MenuEntry(Icons.Rounded.DeleteOutline, "Remove", subtitle = "Apps / Themes / Web", accentColor = c.red, hasSubmenu = true) {
+                                section = MenuSection.REMOVE
+                                filter = ""
+                            },
                             MenuEntry(
                                 Icons.Rounded.Gesture,
                                 "Gestures",
@@ -508,6 +533,7 @@ fun OmarchyMenu(
                                 HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
                             }
                             items(state.preferences.webApps, key = { it.id }) { wa ->
+                                val siteIcon = rememberWebAppIcon(wa)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -521,12 +547,23 @@ fun OmarchyMenu(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Public,
-                                            contentDescription = null,
-                                            tint = c.cyan,
-                                            modifier = Modifier.size(18.dp),
-                                        )
+                                        if (siteIcon != null) {
+                                            Image(
+                                                bitmap = siteIcon,
+                                                contentDescription = wa.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(RoundedCornerShape(6.dp)),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Public,
+                                                contentDescription = null,
+                                                tint = c.cyan,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                         Column {
                                             Text(wa.name, style = MaterialTheme.typography.bodyLarge, color = c.brightForeground)
                                             Text(wa.url.removePrefix("https://"), style = MaterialTheme.typography.labelSmall, color = c.foreground.copy(alpha = 0.55f))
@@ -674,6 +711,48 @@ fun OmarchyMenu(
                                 }
                                 HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
                             }
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(c.cyan.copy(alpha = 0.10f))
+                                        .clickable { onOpenCommunityThemes() }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            tint = c.cyan,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "Explore omarchy.org/themes",
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = c.cyan,
+                                            )
+                                            Text(
+                                                text = "Browse, preview & install 200+ community themes",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = c.foreground.copy(alpha = 0.6f),
+                                            )
+                                        }
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = c.cyan,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
+                            }
                             items(filteredThemes, key = { it.slug }) { palette ->
                                 val active = palette.slug == state.activePalette.slug
                                 val isCustom = palette.slug.startsWith("custom-")
@@ -742,6 +821,301 @@ fun OmarchyMenu(
                                                     .size(16.dp)
                                                     .clickable { onDeleteCustomTheme(palette.slug) },
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    MenuSection.REMOVE -> {
+                        var activeTab by remember { mutableStateOf(RemoveTab.APPS) }
+                        val customThemes = remember(state.themes) {
+                            state.themes.filter { it.slug.startsWith("custom-") }
+                        }
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            LazyRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(RemoveTab.entries) { tab ->
+                                    val selected = tab == activeTab
+                                    val count = when (tab) {
+                                        RemoveTab.APPS -> state.apps.size
+                                        RemoveTab.WEB_APPS -> state.preferences.webApps.size
+                                        RemoveTab.THEMES -> customThemes.size
+                                        RemoveTab.FEEDS -> state.preferences.feedSources.size
+                                        RemoveTab.REMINDERS -> state.preferences.reminders.size
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                if (selected) c.red.copy(alpha = 0.20f) else c.darkerBackground.copy(alpha = 0.7f),
+                                                RoundedCornerShape(4.dp),
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (selected) c.red else c.foreground.copy(alpha = 0.16f),
+                                                RoundedCornerShape(4.dp),
+                                            )
+                                            .clickable { activeTab = tab }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = "${tab.label} ($count)",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            ),
+                                            color = if (selected) c.red else c.foreground.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
+
+                            LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
+                                when (activeTab) {
+                                    RemoveTab.APPS -> {
+                                        items(state.apps, key = { it.packageName }) { app ->
+                                            val isHidden = app.packageName in state.preferences.hiddenPackages
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                    Text(
+                                                        text = app.label,
+                                                        style = MaterialTheme.typography.bodyLarge,
+                                                        color = if (isHidden) c.foreground.copy(alpha = 0.45f) else c.brightForeground,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        text = if (isHidden) "Hidden from Walker" else app.packageName,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (isHidden) c.yellow.copy(alpha = 0.8f) else c.foreground.copy(alpha = 0.5f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(
+                                                                if (isHidden) c.accent.copy(alpha = 0.16f) else c.darkerBackground.copy(alpha = 0.8f),
+                                                                RoundedCornerShape(4.dp),
+                                                            )
+                                                            .border(
+                                                                1.dp,
+                                                                if (isHidden) c.accent else c.foreground.copy(alpha = 0.2f),
+                                                                RoundedCornerShape(4.dp),
+                                                            )
+                                                            .clickable { onToggleHideApp(app.packageName) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = if (isHidden) "SHOW" else "HIDE",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                            color = if (isHidden) c.accent else c.foreground.copy(alpha = 0.8f),
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(c.red.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .border(1.dp, c.red.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                                            .clickable { onUninstallApp(app.packageName) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = "UNINSTALL",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                            color = c.red,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RemoveTab.WEB_APPS -> {
+                                        if (state.preferences.webApps.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    text = "No web apps installed.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = c.foreground.copy(alpha = 0.55f),
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            items(state.preferences.webApps, key = { it.id }) { wa ->
+                                                val siteIcon = rememberWebAppIcon(wa)
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) {
+                                                        if (siteIcon != null) {
+                                                            Image(
+                                                                bitmap = siteIcon,
+                                                                contentDescription = wa.name,
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)),
+                                                            )
+                                                        } else {
+                                                            Icon(Icons.Rounded.Public, null, tint = c.cyan, modifier = Modifier.size(18.dp))
+                                                        }
+                                                        Column {
+                                                            Text(wa.name, style = MaterialTheme.typography.bodyLarge, color = c.brightForeground)
+                                                            Text(wa.url.removePrefix("https://"), style = MaterialTheme.typography.labelSmall, color = c.foreground.copy(alpha = 0.55f))
+                                                        }
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(c.red.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .border(1.dp, c.red.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                                            .clickable { onRemoveWebApp(wa.id) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text("REMOVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = c.red)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RemoveTab.THEMES -> {
+                                        if (customThemes.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    text = "No custom or community themes installed.\nBuilt-in Omarchy themes are protected.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = c.foreground.copy(alpha = 0.55f),
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            items(customThemes, key = { it.slug }) { palette ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(14.dp)
+                                                                .clip(CircleShape)
+                                                                .background(palette.accent),
+                                                        )
+                                                        Text(palette.displayName, style = MaterialTheme.typography.bodyLarge, color = c.brightForeground)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(c.red.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .border(1.dp, c.red.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                                            .clickable { onDeleteCustomTheme(palette.slug) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text("REMOVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = c.red)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RemoveTab.FEEDS -> {
+                                        if (state.preferences.feedSources.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    text = "No RSS feeds configured.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = c.foreground.copy(alpha = 0.55f),
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            items(state.preferences.feedSources, key = { it.id }) { feed ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text(feed.name, style = MaterialTheme.typography.bodyLarge, color = c.brightForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        Text(feed.url.removePrefix("https://"), style = MaterialTheme.typography.labelSmall, color = c.foreground.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(c.red.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .border(1.dp, c.red.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                                            .clickable { onRemoveFeedSource(feed.id) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text("REMOVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = c.red)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    RemoveTab.REMINDERS -> {
+                                        if (state.preferences.reminders.isEmpty()) {
+                                            item {
+                                                Text(
+                                                    text = "No active reminders.",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = c.foreground.copy(alpha = 0.55f),
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        } else {
+                                            items(state.preferences.reminders, key = { it.id }) { rem ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                        Text(rem.text, style = MaterialTheme.typography.bodyLarge, color = c.brightForeground)
+                                                        Text(rem.createdAtLabel, style = MaterialTheme.typography.labelSmall, color = c.foreground.copy(alpha = 0.55f))
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(c.red.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .border(1.dp, c.red.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                                                            .clickable { onRemoveReminder(rem.id) }
+                                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    ) {
+                                                        Text("REMOVE", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = c.red)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
