@@ -94,6 +94,18 @@ object ShizukuTaskEngine {
         }.getOrDefault(false)
     }
 
+    /**
+     * Proactively requests the Shizuku binder if `shizuku_server` is running but hasn't pushed
+     * the binder to our process yet (e.g., right after an APK update or launcher restart).
+     */
+    fun ensureBinderConnected(context: Context) {
+        if (Shizuku.pingBinder()) return
+        if (!isShizukuInstalled(context)) return
+        runCatching {
+            rikka.shizuku.ShizukuProvider.requestBinderForNonProviderProcess(context.applicationContext)
+        }
+    }
+
     fun requestPermission() {
         runCatching {
             if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
@@ -373,6 +385,20 @@ object ShizukuTaskEngine {
     fun computeHyprlandWindowBounds(context: Context): Rect {
         val dm = context.resources.displayMetrics
         val density = dm.density
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
+        val fullW: Int
+        val fullH: Int
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+            val b = wm.maximumWindowMetrics.bounds
+            fullW = b.width()
+            fullH = b.height()
+        } else {
+            val realDm = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm?.defaultDisplay?.getRealMetrics(realDm)
+            fullW = realDm.widthPixels.takeIf { it > 0 } ?: dm.widthPixels
+            fullH = realDm.heightPixels.takeIf { it > 0 } ?: dm.heightPixels
+        }
         val sideGap = (8.5f * density).toInt()
         val vertGap = (7f * density).toInt()
         val statusResId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -381,8 +407,8 @@ object ShizukuTaskEngine {
         return Rect(
             sideGap,
             topBarPx + vertGap,
-            dm.widthPixels - sideGap,
-            dm.heightPixels - vertGap,
+            fullW - sideGap,
+            fullH - vertGap,
         )
     }
 
@@ -435,38 +461,22 @@ object ShizukuTaskEngine {
         return runCatching {
             var taskId = -1
 
-            // 1. Check live running tasks first (catches newly launched Freeform tasks immediately)
-            runCatching {
-                val getTasks = atm.javaClass.getMethod("getTasks", Int::class.javaPrimitiveType)
-                val running = (getTasks.invoke(atm, 16) as? List<ActivityManager.RunningTaskInfo>).orEmpty()
-                val match = running.firstOrNull { r ->
-                    r.topActivity?.packageName == packageName || r.baseActivity?.packageName == packageName
-                }
-                if (match != null) {
-                    taskId = match.taskId
-                }
-            }.onFailure {
-                android.util.Log.w("OmarchyResize", "getTasks failed: $it")
+            // Look up the live task ID via IActivityTaskManager.getRecentTasks
+            val getMethod = atm.javaClass.getMethod(
+                "getRecentTasks",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+            )
+            val slice = getMethod.invoke(atm, 16, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
+            val tasks = if (slice != null) {
+                (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
+            } else {
+                emptyList()
             }
-
-            // 2. Fallback to getRecentTasks
-            if (taskId < 0) {
-                val getMethod = atm.javaClass.getMethod(
-                    "getRecentTasks",
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                    Int::class.javaPrimitiveType,
-                )
-                val slice = getMethod.invoke(atm, 16, ActivityManager.RECENT_WITH_EXCLUDED, currentUserId())
-                val tasks = if (slice != null) {
-                    (slice.javaClass.getMethod("getList").invoke(slice) as? List<ActivityManager.RecentTaskInfo>).orEmpty()
-                } else {
-                    emptyList()
-                }
-                val match = tasks.firstOrNull { extractPackageName(it) == packageName }
-                if (match != null) {
-                    taskId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) match.taskId else match.persistentId
-                }
+            val match = tasks.firstOrNull { extractPackageName(it) == packageName }
+            if (match != null) {
+                taskId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) match.taskId else match.persistentId
             }
 
             if (taskId < 0) {
@@ -475,6 +485,23 @@ object ShizukuTaskEngine {
             }
 
             val atmIface = Class.forName("android.app.IActivityTaskManager")
+            // Ensure the task is in Freeform windowing mode (5) even if it was previously opened fullscreen
+            runCatching {
+                atmIface.getMethod(
+                    "setTaskWindowingMode",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType,
+                ).invoke(atm, taskId, 5, false)
+            }.onFailure {
+                runCatching {
+                    atmIface.getMethod(
+                        "setTaskWindowingMode",
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                    ).invoke(atm, taskId, 5)
+                }
+            }
             val resize = atmIface.getMethod(
                 "resizeTask",
                 Int::class.javaPrimitiveType,

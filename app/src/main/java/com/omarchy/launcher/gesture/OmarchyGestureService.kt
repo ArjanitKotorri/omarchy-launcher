@@ -285,7 +285,17 @@ class OmarchyGestureService : AccessibilityService() {
             }
 
             // Real third-party app is foreground -> register its dynamic Hyprland workspace!
+            val prevPkg = WorkspaceSessionManager.activeAppPackage.value
             WorkspaceSessionManager.onAppOpened(this@OmarchyGestureService, activePkg)
+            if (prevPkg != activePkg &&
+                com.omarchy.launcher.data.ShizukuTaskEngine.isFreeformShrinkEnabled(this@OmarchyGestureService) &&
+                com.omarchy.launcher.data.ShizukuTaskEngine.isReady()
+            ) {
+                com.omarchy.launcher.data.ShizukuTaskEngine.scheduleHyprlandResize(
+                    this@OmarchyGestureService,
+                    activePkg,
+                )
+            }
             isSystemOverviewOpen = false
             isInThirdPartyApp = true
             refreshAppChromeVisibility()

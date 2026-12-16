@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.omarchy.launcher.data.WorkspaceSessionManager.init(this)
+        com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuPermListener) }
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isHomeForeground = true
+        com.omarchy.launcher.data.ShizukuTaskEngine.ensureBinderConnected(this)
         OmarchyGestureService.notifyReturnedHome()
         // If returning from a dynamic app workspace (>= 2), land cleanly back on Home Desktop (1)
         if (viewModel.uiState.value.activeWorkspace >= 2) {
