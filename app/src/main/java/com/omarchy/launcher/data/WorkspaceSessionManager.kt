@@ -353,30 +353,39 @@ object WorkspaceSessionManager {
 
     fun reTileWorkspace(context: Context, packageName: String) {
         val appCtx = context.applicationContext
-        reTilingUntil[packageName] = SystemClock.elapsedRealtime() + 4500L
-        com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
         val ws = _openWorkspaces.value.find { it.packageName == packageName } ?: return
         val wsNum = ws.number
+        reTilingUntil[packageName] = SystemClock.elapsedRealtime() + 4500L
         pendingHomeWorkspace = wsNum
         activeHomePage = wsNum
         _activeAppPackage.value = null
         Thread {
             if (ShizukuTaskEngine.isReady()) {
                 ShizukuTaskEngine.removeTaskForPackage(appCtx, packageName)
-                runCatching { Thread.sleep(90L) }
+                runCatching { Thread.sleep(120L) }
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
+                // Only send GLOBAL_ACTION_HOME if Display-0 app didn't already yield back to MainActivity —
+                // NEVER send GLOBAL_ACTION_HOME after clearNativeBypass, or Android minimizes the new VirtualDisplay!
+                if (!com.omarchy.launcher.MainActivity.isHomeForeground) {
+                    OmarchyGestureService.minimizeToHome()
+                }
                 pendingHomeWorkspace = wsNum
                 activeHomePage = wsNum
                 _activeAppPackage.value = null
-                OmarchyGestureService.minimizeToHome()
-                val intent = Intent(appCtx, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, wsNum)
-                }
-                runCatching { appCtx.startActivity(intent) }
                 OmarchyGestureService.notifyReturnedHome()
                 OmarchyGestureService.updateHomePage(wsNum)
+                // Now that Display 0 is cleanly back on MainActivity, clear native bypass so
+                // WorkspacePager + HyprlandTiledAppSurface spin up the fresh VirtualDisplay undisturbed!
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.clearNativeBypass(packageName)
+                    val intent = Intent(appCtx, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, wsNum)
+                    }
+                    runCatching { appCtx.startActivity(intent) }
+                    OmarchyGestureService.invalidateWaybar()
+                }, 140L)
             }
         }.start()
     }
