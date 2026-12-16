@@ -1,6 +1,6 @@
 mode = "dark"
 
-accent = "#509475"
+accent = "#2DD5B7"
 selection = "#32473B"
 muted = "#53685B"
 
@@ -9,15 +9,15 @@ dark_background = "#0c1512"
 darker_background = "#090f0d"
 lighter_background = "#23372B"
 
-foreground = "#C1C497"
+foreground = "#D6D5BC"
 dark_foreground = "#81B8A8"
-light_foreground = "#D6D5BC"
+light_foreground = "#E6E4C8"
 bright_foreground = "#F7E8B2"
 
 red = "#FF5345"
-yellow = "#459451"
-orange = "#a2734b"
-green = "#549e6a"
+yellow = "#E5C736"
+orange = "#E09F67"
+green = "#63B07A"
 cyan = "#2DD5B7"
 blue = "#509475"
 magenta = "#D2689C"

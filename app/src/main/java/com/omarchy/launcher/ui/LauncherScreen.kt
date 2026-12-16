@@ -196,16 +196,17 @@ fun LauncherScreen(
             }
         }
 
-        // Subtle top & bottom contrast scrim
+        // Subtle top & bottom contrast scrim for crystal-clear transparent Waybar & Clock legibility
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.42f),
-                        0.26f to Color.Transparent,
+                        0.0f to Color.Black.copy(alpha = 0.56f),
+                        0.18f to Color.Black.copy(alpha = 0.24f),
+                        0.32f to Color.Transparent,
                         0.76f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.48f),
+                        1.0f to Color.Black.copy(alpha = 0.52f),
                     ),
                 ),
         )
