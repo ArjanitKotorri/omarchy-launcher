@@ -130,6 +130,8 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onToggleNavBar = viewModel::toggleSystemNavBar,
                             onOpenWifi = viewModel::openWifiSettings,
                             onOpenBluetooth = viewModel::openBluetoothSettings,
+                            onOpenThemes = viewModel::openMenu,
+                            onOpenCommunityThemes = viewModel::openCommunityThemes,
                             onDismiss = dismissAndClose,
                         )
                         state.isCalendarOpen -> ClockCalendarPopup(
@@ -187,10 +189,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
                                 viewModel.switchToDynamicWorkspace(ws.number)
                                 finishCleanly()
                             },
-                            onCloseDynamicWorkspace = { pkg ->
-                                viewModel.closeDynamicWorkspace(pkg)
-                                finishCleanly()
-                            },
+                            onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
                             onClearAllWorkspaces = {
                                 viewModel.clearAllWorkspaces()
                                 finishCleanly()

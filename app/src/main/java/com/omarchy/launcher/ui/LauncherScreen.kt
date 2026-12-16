@@ -28,8 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -302,7 +302,7 @@ fun LauncherScreen(
                             .background(c.background.copy(alpha = 0.56f))
                             .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
                             .clickable {
-                                if (np != null) viewModel.openNotifications() else viewModel.openWalker()
+                                if (np != null) viewModel.openNotifications() else viewModel.openSwitcher()
                             }
                             .padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -326,21 +326,23 @@ fun LauncherScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
-                            Text(
-                                text = ">_",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                color = c.accent.copy(alpha = 0.9f),
+                            Icon(
+                                imageVector = Icons.Rounded.Layers,
+                                contentDescription = "Tabs",
+                                tint = c.accent.copy(alpha = 0.9f),
+                                modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                text = "walker",
+                                text = if (state.dynamicWorkspaces.isNotEmpty()) {
+                                    "tabs · ${state.dynamicWorkspaces.size}"
+                                } else {
+                                    "tabs"
+                                },
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
                                     letterSpacing = 0.6.sp,
                                 ),
-                                color = c.foreground.copy(alpha = 0.65f),
+                                color = c.brightForeground.copy(alpha = 0.82f),
                             )
                         }
                     }
@@ -398,19 +400,19 @@ fun LauncherScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Symmetrical Left Keycap: Walker Search
+                        // Symmetrical Left Keycap: Workspace Overview (Tabs)
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(keycapShape)
                                 .background(c.accent.copy(alpha = 0.14f))
                                 .border(1.dp, c.accent.copy(alpha = 0.50f), keycapShape)
-                                .clickable { viewModel.openWalker() },
+                                .clickable { viewModel.openSwitcher() },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Walker Search",
+                                imageVector = Icons.Rounded.Layers,
+                                contentDescription = "Workspaces / Tabs",
                                 tint = c.accent,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -640,6 +642,8 @@ fun LauncherScreen(
                 onToggleNavBar = viewModel::toggleSystemNavBar,
                 onOpenWifi = viewModel::openWifiSettings,
                 onOpenBluetooth = viewModel::openBluetoothSettings,
+                onOpenThemes = viewModel::openMenu,
+                onOpenCommunityThemes = viewModel::openCommunityThemes,
                 onDismiss = viewModel::closeOverlays,
             )
         }

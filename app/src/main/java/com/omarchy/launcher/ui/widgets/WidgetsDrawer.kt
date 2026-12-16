@@ -25,8 +25,10 @@ import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Visibility
@@ -72,6 +74,8 @@ fun WidgetsDrawer(
     onToggleNavBar: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
+    onOpenThemes: () -> Unit = {},
+    onOpenCommunityThemes: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val c = LocalOmarchyColors.current
@@ -264,6 +268,50 @@ fun WidgetsDrawer(
                     modifier = Modifier.weight(1f),
                     onClick = onToggleNavBar,
                 )
+            }
+
+            // Widget 2b: Quick Theme Switcher & Explore omarchy.org/themes
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(c.accent.copy(alpha = 0.12f))
+                        .border(1.dp, c.accent.copy(alpha = 0.55f))
+                        .clickable(onClick = onOpenThemes)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.Palette, null, tint = c.accent, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "Themes",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.accent,
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .background(c.cyan.copy(alpha = 0.12f))
+                        .border(1.dp, c.cyan.copy(alpha = 0.55f))
+                        .clickable(onClick = onOpenCommunityThemes)
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.Public, null, tint = c.cyan, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "omarchy.org/themes",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.cyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.12f))
