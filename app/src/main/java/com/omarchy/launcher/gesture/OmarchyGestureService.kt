@@ -1192,9 +1192,9 @@ class OmarchyGestureService : AccessibilityService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachEdgeZones() {
-        // Generous 22dp invisible bottom carousel rail — swipe left/right anywhere along the bottom edge
-        // to glide between workspaces (N <-> 1 <-> 2 <-> 3...) like a carousel without obstructing apps!
-        val bottomThickness = dpInt(22)
+        // Generous 28dp bottom carousel rail — easy thumb-swipe left/right to carousel workspaces,
+        // or swipe up from center to exit any fullscreen app straight back to Home (1)!
+        val bottomThickness = dpInt(28)
         addOverlay(
             view = createBottomEdgeView(),
             width = WindowManager.LayoutParams.MATCH_PARENT,
@@ -1304,11 +1304,9 @@ class OmarchyGestureService : AccessibilityService() {
                             ratio < 0.25f -> launchOmarchyOverlay(MainActivity.OVERLAY_WALKER)
                             ratio > 0.75f -> launchOmarchyOverlay(MainActivity.OVERLAY_MENU)
                             else -> {
-                                if (isInThirdPartyApp || activeHomePage >= 2) {
-                                    WorkspaceSessionManager.switchToWorkspaceNumber(this, 1)
-                                } else {
-                                    performGlobalAction(GLOBAL_ACTION_HOME)
-                                }
+                                // Instant exit from ANY fullscreen or tiled app straight to Workspace 1 (Home)!
+                                performGlobalAction(GLOBAL_ACTION_HOME)
+                                WorkspaceSessionManager.switchToWorkspaceNumber(this, 1)
                             }
                         }
                     }

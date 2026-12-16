@@ -338,20 +338,21 @@ object WorkspaceSessionManager {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, clamped)
             }
-            if (currentNum <= 1 && _activeAppPackage.value == null) {
+            if (currentNum <= 1 && _activeAppPackage.value == null && com.omarchy.launcher.MainActivity.isHomeForeground) {
                 // Already on Home -> let Compose HorizontalPager animate smoothly without Activity flash
                 context.startActivity(intent)
             } else {
-                // If Freeform window shrinking is active, minimize floating Freeform tasks via Home action
-                if (ShizukuTaskEngine.isFreeformShrinkEnabled(context)) {
-                    OmarchyGestureService.minimizeToHome()
-                }
+                // Always trigger GLOBAL_ACTION_HOME when leaving a Display-0 fullscreen app so Android 16 /
+                // HyperOS 3.0 BAL never blocks returning to MainActivity!
+                OmarchyGestureService.minimizeToHome()
                 val fadeAnim = ActivityOptions.makeCustomAnimation(
                     context,
                     R.anim.omarchy_ws_fade_in,
                     R.anim.omarchy_ws_fade_out,
                 ).toBundle()
                 context.startActivity(intent, fadeAnim)
+                OmarchyGestureService.notifyReturnedHome()
+                OmarchyGestureService.updateHomePage(clamped)
             }
             return
         }
@@ -372,6 +373,9 @@ object WorkspaceSessionManager {
             OmarchyGestureService.notifyAppLaunched()
         } else if (com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(target.packageName)) {
             // Switch smoothly into the live Hyprland VirtualDisplay tile right inside MainActivity!
+            if (!com.omarchy.launcher.MainActivity.isHomeForeground) {
+                OmarchyGestureService.minimizeToHome()
+            }
             activeHomePage = number
             _activeAppPackage.value = null
             val intent = Intent(context, MainActivity::class.java).apply {
@@ -379,21 +383,25 @@ object WorkspaceSessionManager {
                 putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, number)
             }
             context.startActivity(intent)
+            OmarchyGestureService.notifyReturnedHome()
+            OmarchyGestureService.updateHomePage(number)
         } else {
             launchPackage(context, target.packageName)
         }
     }
 
-    /** Cycles horizontally across `[0 (N), 1 (Home), 2, 3, 4...]` when swiping left/right or tapping ‹ / ›! */
+    /** True wrap-around carousel cycling across `[0 (N), 1 (Home), 2, 3, 4...]`! */
     fun cycleWorkspace(context: Context, delta: Int) {
         val step = if (delta >= 0) 1 else -1
         var guard = 0
         while (guard < 16) {
             guard++
             val ring = listOf(0, 1) + _openWorkspaces.value.map { it.number }
+            if (ring.size <= 1) return
             val currentNum = getActiveWorkspaceNumber()
             val idx = ring.indexOf(currentNum).takeIf { it >= 0 } ?: 1
-            val nextIdx = (idx + step).coerceIn(0, ring.lastIndex)
+            // True infinite wrap-around carousel: swiping past the last workspace wraps to N (and vice-versa)!
+            val nextIdx = (idx + step + ring.size) % ring.size
             if (nextIdx == idx) return
             val targetNum = ring[nextIdx]
             if (targetNum <= 1) {
