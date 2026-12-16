@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,9 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.omarchy.launcher.compositor.HyprlandCompositorManager
 import com.omarchy.launcher.data.AppInfo
 import com.omarchy.launcher.theme.LocalOmarchyColors
@@ -54,7 +59,12 @@ fun HyprlandTiledAppSurface(
 ) {
     val c = LocalOmarchyColors.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val densityDpi = remember(context) { context.resources.displayMetrics.densityDpi }
+
+    val bypassEpoch by HyprlandCompositorManager.bypassEpoch.collectAsState()
+    var resumeTick by remember(packageName) { mutableIntStateOf(0) }
+    var textureViewRef by remember(packageName) { mutableStateOf<TextureView?>(null) }
 
     var activeDisplayId by remember(packageName) {
         mutableIntStateOf(HyprlandCompositorManager.getDisplayId(packageName))
@@ -62,11 +72,49 @@ fun HyprlandTiledAppSurface(
     var errorMessage by remember(packageName) { mutableStateOf("") }
     var currentSurface by remember(packageName) { mutableStateOf<Surface?>(null) }
 
-    DisposableEffect(packageName) {
+    DisposableEffect(lifecycleOwner, packageName) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             HyprlandCompositorManager.detachSurface(packageName)
             currentSurface?.release()
             currentSurface = null
+        }
+    }
+
+    // When snapping back from Fullscreen -> Tile, TextureView stays attached so
+    // onSurfaceTextureAvailable does NOT re-fire. Re-create the VirtualDisplay & launch here!
+    LaunchedEffect(packageName, bypassEpoch, resumeTick, textureViewRef) {
+        val tv = textureViewRef ?: return@LaunchedEffect
+        if (HyprlandCompositorManager.isSessionBypassed(packageName)) return@LaunchedEffect
+        val liveId = HyprlandCompositorManager.getDisplayId(packageName)
+        if (liveId > 0) {
+            activeDisplayId = liveId
+            return@LaunchedEffect
+        }
+        val st = tv.surfaceTexture
+        if (tv.isAvailable && st != null && tv.width > 0 && tv.height > 0) {
+            st.setDefaultBufferSize(tv.width, tv.height)
+            currentSurface?.release()
+            val surface = Surface(st)
+            currentSurface = surface
+            HyprlandCompositorManager.attachSurfaceAndLaunch(
+                context = context,
+                packageName = packageName,
+                activityName = appInfo?.activityName,
+                width = tv.width,
+                height = tv.height,
+                densityDpi = densityDpi,
+                surface = surface,
+            ) { did, err ->
+                activeDisplayId = did
+                errorMessage = err
+            }
         }
     }
 
@@ -84,6 +132,7 @@ fun HyprlandTiledAppSurface(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 TextureView(ctx).apply {
+                    textureViewRef = this
                     isOpaque = true
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(

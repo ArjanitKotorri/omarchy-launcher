@@ -891,8 +891,8 @@ class OmarchyGestureService : AccessibilityService() {
                 com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow!!)
 
             val controlsReserve = when {
-                isCurrentlyTiled || isPoppedFullscreen -> dp(56f)
-                isRealAppWs -> dp(28f)
+                isCurrentlyTiled || isPoppedFullscreen -> dp(78f)
+                isRealAppWs -> dp(32f)
                 else -> dp(4f)
             }
             val maxWsX = notchLeftEdge - controlsReserve
@@ -958,8 +958,8 @@ class OmarchyGestureService : AccessibilityService() {
             closeBtnEndX = -1f
             closeBtnPkg = null
 
-            if ((isCurrentlyTiled || isPoppedFullscreen) && cursorX + dp(26f) <= notchLeftEdge) {
-                val bx = cursorX + dp(8f)
+            if ((isCurrentlyTiled || isPoppedFullscreen) && cursorX + dp(28f) <= notchLeftEdge) {
+                val bx = cursorX + dp(10f)
                 val boxSize = dp(13f)
                 val topY = centerY - boxSize / 2f
                 iconStrokePaint.color = activeAccentColor
@@ -984,21 +984,33 @@ class OmarchyGestureService : AccessibilityService() {
                     canvas.drawRect(tempRect, iconStrokePaint)
                     modeToggleIsExpand = false
                 }
-                modeToggleStartX = cursorX
-                modeToggleEndX = bx + boxSize + dp(9f)
+                modeToggleStartX = cursorX + dp(2f)
+                modeToggleEndX = bx + boxSize + dp(8f)
                 modeTogglePkg = activePkgNow
-                cursorX = modeToggleEndX
+                // Generous dead-zone gap + subtle vertical separator tick so you never mis-tap `[×]`!
+                val sepX = modeToggleEndX + dp(5f)
+                if (isRealAppWs && sepX + dp(22f) <= notchLeftEdge) {
+                    iconStrokePaint.color = Color.argb(
+                        75,
+                        Color.red(activeFgColor),
+                        Color.green(activeFgColor),
+                        Color.blue(activeFgColor),
+                    )
+                    iconStrokePaint.strokeWidth = dp(1f)
+                    canvas.drawLine(sepX, centerY - dp(5f), sepX, centerY + dp(5f), iconStrokePaint)
+                }
+                cursorX = modeToggleEndX + dp(10f)
             }
 
             if (isRealAppWs && cursorX + dp(22f) <= notchLeftEdge) {
-                val cx = cursorX + dp(9f)
+                val cx = cursorX + dp(10f)
                 val r = dp(4.5f)
                 iconStrokePaint.color = activeRedColor
                 iconStrokePaint.strokeWidth = dp(1.45f)
                 canvas.drawLine(cx - r, centerY - r, cx + r, centerY + r, iconStrokePaint)
                 canvas.drawLine(cx + r, centerY - r, cx - r, centerY + r, iconStrokePaint)
                 closeBtnStartX = cursorX
-                closeBtnEndX = cx + r + dp(9f)
+                closeBtnEndX = cx + r + dp(10f)
                 closeBtnPkg = activePkgNow
             }
 

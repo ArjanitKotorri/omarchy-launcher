@@ -88,6 +88,8 @@ object HyprlandCompositorManager {
 
     // Apps the user explicitly popped out to Display 0 for this session
     private val sessionNativeBypass = ConcurrentHashMap.newKeySet<String>()
+    private val _bypassEpoch = MutableStateFlow(0)
+    val bypassEpoch: StateFlow<Int> = _bypassEpoch.asStateFlow()
 
     private fun unlockHiddenApis() {
         if (hiddenApiUnlocked) return
@@ -212,6 +214,7 @@ object HyprlandCompositorManager {
      */
     fun markNativeBypassAndRelease(packageName: String, onReleased: () -> Unit) {
         sessionNativeBypass.add(packageName)
+        _bypassEpoch.value = _bypassEpoch.value + 1
         val removed = sessions.remove(packageName)
         _activeSessions.value = sessions.toMap()
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -231,6 +234,7 @@ object HyprlandCompositorManager {
 
     fun markNativeBypass(packageName: String) {
         sessionNativeBypass.add(packageName)
+        _bypassEpoch.value = _bypassEpoch.value + 1
         releaseSession(packageName)
     }
 
@@ -239,6 +243,7 @@ object HyprlandCompositorManager {
     /** Restores a previously popped-out fullscreen app back into Hyprland VirtualDisplay tiling (with gaps). */
     fun clearNativeBypass(packageName: String) {
         sessionNativeBypass.remove(packageName)
+        _bypassEpoch.value = _bypassEpoch.value + 1
     }
 
     fun getDisplayId(packageName: String): Int = sessions[packageName]?.displayId ?: -1

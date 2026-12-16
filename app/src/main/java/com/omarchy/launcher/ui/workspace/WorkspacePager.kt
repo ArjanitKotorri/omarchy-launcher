@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +125,8 @@ fun WorkspacePager(
         }
     }
 
+    val bypassEpoch by com.omarchy.launcher.compositor.HyprlandCompositorManager.bypassEpoch.collectAsState()
+
     HorizontalPager(
         state = pagerState,
         modifier = modifier.fillMaxSize(),
@@ -147,7 +150,9 @@ fun WorkspacePager(
                 val dynWs = state.dynamicWorkspaces.getOrNull(page - 2)
                 if (dynWs != null) {
                     val appInfo = state.apps.find { it.packageName == dynWs.packageName }
-                    val isLiveTile = dynWs.webUrl == null &&
+                    // Read bypassEpoch so Compose always recomposes when toggling [⛶] <-> [⊡]
+                    val isLiveTile = bypassEpoch >= 0 &&
+                        dynWs.webUrl == null &&
                         com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dynWs.packageName)
                     if (isLiveTile) {
                         HyprlandTiledAppSurface(
