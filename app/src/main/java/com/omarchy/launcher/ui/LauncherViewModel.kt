@@ -62,6 +62,7 @@ data class LauncherUiState(
     val preferences: LauncherPreferences = LauncherPreferences(),
     val activeWorkspace: Int = 1,
     val isWalkerOpen: Boolean = false,
+    val splitTargetWorkspace: Int? = null,
     val isMenuOpen: Boolean = false,
     val menuInitialSection: String = "ROOT",
     val isWidgetsOpen: Boolean = false,
@@ -85,6 +86,8 @@ data class LauncherUiState(
     val notifications: List<OmarchyNotification> = emptyList(),
     val isNotificationServiceConnected: Boolean = false,
     val nowPlaying: NowPlayingState? = null,
+    val mediaSessions: List<com.omarchy.launcher.media.OmarchyMediaSession> = emptyList(),
+    val activeMediaSession: com.omarchy.launcher.media.OmarchyMediaSession? = null,
     val dynamicWorkspaces: List<DynamicAppWorkspace> = emptyList(),
     val searchQuery: String = "",
     val walkerResults: List<WalkerResult> = emptyList(),
@@ -227,8 +230,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
-            OmarchyNotificationService.nowPlaying.collect { media ->
-                _uiState.update { it.copy(nowPlaying = media) }
+            OmarchyNotificationService.mediaSessions.collect { sessions ->
+                _uiState.update { it.copy(mediaSessions = sessions) }
+            }
+        }
+        viewModelScope.launch {
+            OmarchyNotificationService.activeMediaSession.collect { session ->
+                val legacy = session?.let {
+                    NowPlayingState(
+                        title = it.title,
+                        artist = it.artist,
+                        isPlaying = it.isPlaying,
+                        packageName = it.packageName,
+                        appLabel = it.appLabel,
+                        albumArt = it.albumArt,
+                        durationMs = it.durationMs,
+                        positionMs = it.positionMs,
+                        audioOutputLabel = it.audioOutputLabel,
+                    )
+                }
+                _uiState.update { it.copy(activeMediaSession = session, nowPlaying = legacy) }
             }
         }
         viewModelScope.launch {
@@ -622,6 +643,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { state ->
             state.copy(
                 isWalkerOpen = true,
+                splitTargetWorkspace = null,
                 isMenuOpen = false,
                 isWidgetsOpen = false,
                 isCalendarOpen = false,
@@ -635,6 +657,88 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 ),
             )
         }
+    }
+
+    fun openSplitPicker() {
+        val state = _uiState.value
+        val activeNum = state.activeWorkspace
+        val targetWs = when {
+            activeNum >= 2 && state.dynamicWorkspaces.any {
+                it.number == activeNum &&
+                    it.webUrl == null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+            } -> activeNum
+            else -> state.dynamicWorkspaces.firstOrNull {
+                it.webUrl == null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+            }?.number
+        }
+        if (targetWs == null) {
+            showToast("open a tiled app first to split")
+            return
+        }
+        _uiState.update { cur ->
+            cur.copy(
+                isWalkerOpen = true,
+                splitTargetWorkspace = targetWs,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isSwitcherOpen = false,
+                searchQuery = "",
+                walkerResults = CommandEngine.search(
+                    rawQuery = "",
+                    apps = cur.apps,
+                    webApps = cur.preferences.webApps,
+                    hiddenPackages = cur.preferences.hiddenPackages,
+                    themes = cur.themes,
+                ),
+            )
+        }
+    }
+
+    fun splitWorkspaceWithApp(app: AppInfo) {
+        val state = _uiState.value
+        val targetWs = state.splitTargetWorkspace
+            ?: state.activeWorkspace.takeIf { num ->
+                num >= 2 && state.dynamicWorkspaces.any {
+                    it.number == num &&
+                        it.webUrl == null &&
+                        com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+                }
+            }
+            ?: state.dynamicWorkspaces.firstOrNull {
+                it.webUrl == null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+            }?.number
+        if (targetWs == null) {
+            launchApp(app)
+            return
+        }
+        if (!com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(app.packageName)) {
+            showToast("${app.label} cannot be split-tiled")
+            return
+        }
+        val hostWs = state.dynamicWorkspaces.find { it.number == targetWs }
+        if (hostWs?.packageName == app.packageName) {
+            showToast("${app.label} is already in ws $targetWs")
+            return
+        }
+        val finalWsNum = WorkspaceSessionManager.splitWorkspaceWith(targetWs, app.packageName, app.label)
+        viewModelScope.launch { preferencesStore.recordAppLaunch(app.packageName) }
+        closeOverlays()
+        setWorkspace(finalWsNum)
+        showToast("split ws $finalWsNum + ${app.label}")
+    }
+
+    fun swapSplitWorkspace(workspaceNumber: Int) {
+        WorkspaceSessionManager.swapSplitWorkspace(workspaceNumber)
+        showToast("swapped split panes")
+    }
+
+    fun closeSplitBottom(workspaceNumber: Int) {
+        WorkspaceSessionManager.closeSplitPane(appContext, workspaceNumber, closeBottom = true)
+        showToast("closed split pane")
     }
 
     fun openMenu(initialSection: String = "ROOT") {
@@ -1044,11 +1148,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun mediaPlayPause() = OmarchyNotificationService.mediaPlayPause()
-    fun mediaNext() = OmarchyNotificationService.mediaNext()
-    fun mediaPrev() = OmarchyNotificationService.mediaPrev()
-    fun mediaSeekTo(positionMs: Long) = OmarchyNotificationService.mediaSeekTo(positionMs)
-    fun openMediaSourceApp() = OmarchyNotificationService.openMediaApp(appContext)
+    fun selectMediaSession(key: String) = OmarchyNotificationService.selectMediaSession(key)
+    fun mediaPlayPause(key: String? = null) = OmarchyNotificationService.mediaPlayPause(key)
+    fun mediaNext(key: String? = null) = OmarchyNotificationService.mediaNext(key)
+    fun mediaPrev(key: String? = null) = OmarchyNotificationService.mediaPrev(key)
+    fun mediaSeekTo(key: String? = null, positionMs: Long) = OmarchyNotificationService.mediaSeekTo(positionMs, key)
+    fun openMediaSourceApp(key: String? = null) = OmarchyNotificationService.openMediaApp(appContext, key)
 
     fun openThemeCreator() {
         _uiState.update {
@@ -1189,6 +1294,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 isWalkerOpen = false,
+                splitTargetWorkspace = null,
                 isMenuOpen = false,
                 isWidgetsOpen = false,
                 isCalendarOpen = false,
@@ -1301,6 +1407,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchApp(app: AppInfo) {
         closeOverlays()
+        viewModelScope.launch { preferencesStore.recordAppLaunch(app.packageName) }
         com.omarchy.launcher.compositor.HyprlandCompositorManager.ensureBound()
         if (com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(app.packageName)) {
             // Open directly inside our live hardware-accelerated Hyprland VirtualDisplay tile!

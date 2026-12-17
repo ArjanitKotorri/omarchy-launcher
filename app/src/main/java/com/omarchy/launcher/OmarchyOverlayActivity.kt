@@ -122,13 +122,15 @@ class OmarchyOverlayActivity : ComponentActivity() {
                 ) {
                     when {
                         state.isMediaOpen -> com.omarchy.launcher.ui.media.MediaPlayerOverlay(
-                            nowPlaying = state.nowPlaying,
-                            onPlayPause = viewModel::mediaPlayPause,
-                            onPrev = viewModel::mediaPrev,
-                            onNext = viewModel::mediaNext,
-                            onSeekTo = viewModel::mediaSeekTo,
-                            onOpenSourceApp = {
-                                viewModel.openMediaSourceApp()
+                            sessions = state.mediaSessions,
+                            activeSession = state.activeMediaSession,
+                            onSelectSession = viewModel::selectMediaSession,
+                            onPlayPause = { key -> viewModel.mediaPlayPause(key) },
+                            onPrev = { key -> viewModel.mediaPrev(key) },
+                            onNext = { key -> viewModel.mediaNext(key) },
+                            onSeekTo = { key, pos -> viewModel.mediaSeekTo(key, pos) },
+                            onOpenSourceApp = { key ->
+                                viewModel.openMediaSourceApp(key)
                                 finishCleanly()
                             },
                             onDismiss = dismissAndClose,
@@ -139,9 +141,9 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onOpenNewReminder = { viewModel.openWalker(">remind ") },
                             onRemoveReminder = viewModel::removeReminder,
                             onOpenWeather = viewModel::openWeather,
-                            onMediaPlayPause = viewModel::mediaPlayPause,
-                            onMediaNext = viewModel::mediaNext,
-                            onMediaPrev = viewModel::mediaPrev,
+                            onMediaPlayPause = { viewModel.mediaPlayPause() },
+                            onMediaNext = { viewModel.mediaNext() },
+                            onMediaPrev = { viewModel.mediaPrev() },
                             onNextBackground = viewModel::nextBackground,
                             onToggleNavBar = viewModel::toggleSystemNavBar,
                             onOpenWifi = viewModel::openWifiSettings,
@@ -178,6 +180,17 @@ class OmarchyOverlayActivity : ComponentActivity() {
                         state.isNotificationsOpen -> NotificationsPanel(
                             notifications = state.notifications,
                             isServiceConnected = state.isNotificationServiceConnected,
+                            mediaSessions = state.mediaSessions,
+                            activeMediaSession = state.activeMediaSession,
+                            onSelectMediaSession = viewModel::selectMediaSession,
+                            onMediaPlayPause = { key -> viewModel.mediaPlayPause(key) },
+                            onMediaPrev = { key -> viewModel.mediaPrev(key) },
+                            onMediaNext = { key -> viewModel.mediaNext(key) },
+                            onMediaSeekTo = { key, pos -> viewModel.mediaSeekTo(key, pos) },
+                            onOpenMediaApp = { key ->
+                                viewModel.openMediaSourceApp(key)
+                                finishCleanly()
+                            },
                             onOpenNotification = {
                                 viewModel.openNotification(it)
                                 finishCleanly()
@@ -250,20 +263,48 @@ class OmarchyOverlayActivity : ComponentActivity() {
                             onMoveDockApp = viewModel::moveDockApp,
                             onDismiss = dismissAndClose,
                         )
-                        state.isWalkerOpen -> WalkerOverlay(
-                            query = state.searchQuery,
-                            results = state.walkerResults,
-                            onQueryChange = viewModel::onSearchQueryChange,
-                            onExecuteResult = {
-                                viewModel.executeWalkerResult(it)
-                            },
-                            onPinApp = viewModel::togglePin,
-                            onFloatApp = {
-                                viewModel.launchAppFloating(it)
-                                finishCleanly()
-                            },
-                            onDismiss = dismissAndClose,
-                        )
+                        state.isWalkerOpen -> {
+                            val canSplit = state.dynamicWorkspaces.any {
+                                it.webUrl == null &&
+                                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+                            }
+                            WalkerOverlay(
+                                query = state.searchQuery,
+                                results = state.walkerResults,
+                                recentApps = state.recentApps,
+                                appLaunchCounts = state.preferences.appLaunchCounts,
+                                appLastUsed = state.preferences.appLastUsed,
+                                splitTargetWorkspace = state.splitTargetWorkspace,
+                                canSplit = canSplit,
+                                onQueryChange = viewModel::onSearchQueryChange,
+                                onExecuteResult = {
+                                    viewModel.executeWalkerResult(it)
+                                },
+                                onPinApp = viewModel::togglePin,
+                                onFloatApp = {
+                                    viewModel.launchAppFloating(it)
+                                    finishCleanly()
+                                },
+                                onSplitApp = { app ->
+                                    val targetWs = state.splitTargetWorkspace
+                                        ?: state.dynamicWorkspaces.firstOrNull {
+                                            it.webUrl == null &&
+                                                com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+                                        }?.number
+                                    viewModel.splitWorkspaceWithApp(app)
+                                    if (targetWs != null) {
+                                        startActivity(
+                                            Intent(this@OmarchyOverlayActivity, MainActivity::class.java).apply {
+                                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                                putExtra(MainActivity.EXTRA_WORKSPACE_INDEX, targetWs)
+                                            },
+                                        )
+                                    }
+                                    finishCleanly()
+                                },
+                                onDismiss = dismissAndClose,
+                            )
+                        }
                         state.isMenuOpen -> OmarchyMenu(
                             state = state,
                             onOpenWalker = { q -> viewModel.openWalker(q) },
@@ -382,6 +423,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
     private fun openRequestedOverlay(intent: Intent?) {
         when (intent?.getStringExtra(MainActivity.EXTRA_OPEN_OVERLAY)) {
             MainActivity.OVERLAY_WALKER -> viewModel.openWalker()
+            MainActivity.OVERLAY_SPLIT_PICKER -> viewModel.openSplitPicker()
             MainActivity.OVERLAY_MENU -> viewModel.openMenu()
             MainActivity.OVERLAY_SWITCHER -> viewModel.openSwitcher()
             MainActivity.OVERLAY_WEATHER -> viewModel.openWeather()

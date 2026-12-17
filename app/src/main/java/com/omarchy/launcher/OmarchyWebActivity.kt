@@ -72,6 +72,22 @@ class OmarchyWebActivity : ComponentActivity() {
     private var activeThemeSlug: String = "tokyo-night"
     private var webViewInstance: WebView? = null
 
+    private val webMediaBridge = object : com.omarchy.launcher.media.OmarchyMediaEngine.WebAppMediaBridge {
+        override val url: String get() = activeUrl
+        override val title: String get() = activeTitle
+        override fun togglePlayPause() {
+            runOnUiThread {
+                webViewInstance?.evaluateJavascript(
+                    "(function(){var els=document.querySelectorAll('video,audio');for(var i=0;i<els.length;i++){if(!els[i].paused){els[i].pause();return;} } if(els.length>0){els[0].play();}})();",
+                    null,
+                )
+            }
+        }
+        override fun bringToFront(context: Context) {
+            launch(context, activeUrl, activeTitle, activeThemeSlug)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -263,6 +279,7 @@ class OmarchyWebActivity : ComponentActivity() {
         super.onResume()
         hideSystemStatusBar()
         WorkspaceSessionManager.onWebAppOpened(activeUrl, activeTitle, activeThemeSlug)
+        com.omarchy.launcher.media.OmarchyMediaEngine.registerWebAppBridge(webMediaBridge)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -271,6 +288,7 @@ class OmarchyWebActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        com.omarchy.launcher.media.OmarchyMediaEngine.unregisterWebAppBridge(webMediaBridge)
         if (activeInstance === this) {
             activeInstance = null
         }

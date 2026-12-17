@@ -82,12 +82,14 @@ fun WorkspacePager(
     onSwitchToDynamicWorkspace: (Int) -> Unit,
     onCloseDynamicWorkspace: (String) -> Unit,
     onPopToNativeFullscreen: (String) -> Unit = {},
+    onSwapSplitWorkspace: (Int) -> Unit = {},
+    onCloseSplitBottom: (Int) -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onTogglePin: (String) -> Unit,
     onOpenCalendar: () -> Unit,
     onToggleWidgets: () -> Unit,
-    onMediaPlayPause: () -> Unit = {},
-    onMediaNext: () -> Unit = {},
+    onMediaPlayPause: (String) -> Unit = {},
+    onMediaNext: (String) -> Unit = {},
     onOpenMedia: () -> Unit = {},
     onAddFeedUrl: (String) -> Unit,
     onRemoveFeedSource: (String) -> Unit,
@@ -161,14 +163,34 @@ fun WorkspacePager(
                         dynWs.webUrl == null &&
                         com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(dynWs.packageName)
                     if (isLiveTile) {
-                        HyprlandTiledAppSurface(
-                            workspaceNumber = dynWs.number,
-                            packageName = dynWs.packageName,
-                            label = dynWs.label,
-                            appInfo = appInfo,
-                            onPopToNativeFullscreen = { onPopToNativeFullscreen(dynWs.packageName) },
-                            onCloseWorkspace = { onCloseDynamicWorkspace(dynWs.packageName) },
-                        )
+                        val splitPkg = dynWs.splitPackageName
+                        if (splitPkg != null &&
+                            com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(splitPkg)
+                        ) {
+                            val splitAppInfo = state.apps.find { it.packageName == splitPkg }
+                            HyprlandSplitWorkspaceSurface(
+                                workspaceNumber = dynWs.number,
+                                topPackageName = dynWs.packageName,
+                                topLabel = dynWs.label,
+                                topAppInfo = appInfo,
+                                bottomPackageName = splitPkg,
+                                bottomLabel = dynWs.splitLabel ?: splitAppInfo?.label ?: splitPkg,
+                                bottomAppInfo = splitAppInfo,
+                                onPopToNativeFullscreen = onPopToNativeFullscreen,
+                                onSwapSplit = { onSwapSplitWorkspace(dynWs.number) },
+                                onCloseSplitBottom = { onCloseSplitBottom(dynWs.number) },
+                                onCloseWorkspace = onCloseDynamicWorkspace,
+                            )
+                        } else {
+                            HyprlandTiledAppSurface(
+                                workspaceNumber = dynWs.number,
+                                packageName = dynWs.packageName,
+                                label = dynWs.label,
+                                appInfo = appInfo,
+                                onPopToNativeFullscreen = { onPopToNativeFullscreen(dynWs.packageName) },
+                                onCloseWorkspace = { onCloseDynamicWorkspace(dynWs.packageName) },
+                            )
+                        }
                     } else {
                         DynamicAppWorkspacePortal(
                             number = dynWs.number,
@@ -268,8 +290,8 @@ private fun CleanDesktopWorkspace(
     wallpaper: ImageBitmap?,
     onOpenCalendar: () -> Unit,
     onToggleWidgets: () -> Unit,
-    onMediaPlayPause: () -> Unit = {},
-    onMediaNext: () -> Unit = {},
+    onMediaPlayPause: (String) -> Unit = {},
+    onMediaNext: (String) -> Unit = {},
     onOpenMedia: () -> Unit = {},
 ) {
     val c = LocalOmarchyColors.current
@@ -285,49 +307,50 @@ private fun CleanDesktopWorkspace(
             .padding(horizontal = 24.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Theme-reactive Clock & Date (tap -> Omarchy Quattro Calendar Popup!)
-        Column(
-            modifier = Modifier
-                .padding(top = 12.dp)
-                .clickable(
+        // Theme-reactive Clock & Date + Floating Media Pill (kept outside Clock's clickable!)
+        Column(modifier = Modifier.padding(top = 12.dp)) {
+            Column(
+                modifier = Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onOpenCalendar,
                 ),
-        ) {
-            Text(
-                text = state.timeText,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontSize = 64.sp,
-                    fontWeight = FontWeight.Light,
-                    letterSpacing = (-2).sp,
-                    shadow = textShadow,
-                ),
-                color = c.brightForeground,
-            )
-            Spacer(Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 18.dp, height = 2.dp)
-                        .background(c.accent),
-                )
                 Text(
-                    text = state.dateText,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.4.sp,
+                    text = state.timeText,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = 64.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-2).sp,
                         shadow = textShadow,
                     ),
-                    color = c.accent,
+                    color = c.brightForeground,
                 )
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 18.dp, height = 2.dp)
+                            .background(c.accent),
+                    )
+                    Text(
+                        text = state.dateText,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.4.sp,
+                            shadow = textShadow,
+                        ),
+                        color = c.accent,
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             com.omarchy.launcher.ui.media.HomeMediaPill(
-                nowPlaying = state.nowPlaying,
+                session = state.activeMediaSession,
+                sessionCount = state.mediaSessions.size,
                 onPlayPause = onMediaPlayPause,
                 onNext = onMediaNext,
                 onOpenOverlay = onOpenMedia,

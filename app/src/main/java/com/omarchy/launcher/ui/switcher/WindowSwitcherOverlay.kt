@@ -28,17 +28,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omarchy.launcher.compositor.WorkspaceSnapshotCache
 import com.omarchy.launcher.data.AppInfo
 import com.omarchy.launcher.data.DynamicAppWorkspace
 import com.omarchy.launcher.data.ShizukuStatus
@@ -70,6 +75,11 @@ fun WindowSwitcherOverlay(
 ) {
     val c = LocalOmarchyColors.current
     val appsByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
+    val snapshots by WorkspaceSnapshotCache.snapshots.collectAsState()
+
+    LaunchedEffect(Unit) {
+        WorkspaceSnapshotCache.captureAllActive()
+    }
 
     Box(
         modifier = Modifier
@@ -198,6 +208,8 @@ fun WindowSwitcherOverlay(
                     items(dynamicWorkspaces, key = { it.packageName }) { ws ->
                         val isActive = ws.number == activeWorkspaceNumber
                         val appInfo = appsByPkg[ws.packageName]
+                        val splitPkg = ws.splitPackageName
+                        val splitAppInfo = splitPkg?.let { appsByPkg[it] }
                         val webIcon = if (ws.webUrl != null) {
                             rememberWebAppIcon(
                                 WebAppItem(
@@ -209,56 +221,71 @@ fun WindowSwitcherOverlay(
                         } else {
                             null
                         }
+                        val topSnapshot = snapshots[ws.packageName]
+                        val bottomSnapshot = splitPkg?.let { snapshots[it] }
 
                         Column(
                             modifier = Modifier
-                                .width(132.dp)
-                                .height(180.dp)
+                                .width(152.dp)
+                                .height(248.dp)
                                 .background(
-                                    if (isActive) c.accent.copy(alpha = 0.12f) else c.darkerBackground.copy(alpha = 0.92f),
+                                    if (isActive) c.accent.copy(alpha = 0.12f) else c.darkerBackground.copy(alpha = 0.94f),
                                 )
                                 .border(
                                     width = if (isActive) 1.5.dp else 1.dp,
-                                    color = if (isActive) c.accent else c.foreground.copy(alpha = 0.2f),
+                                    color = if (isActive) c.accent else c.foreground.copy(alpha = 0.22f),
                                 )
                                 .clickable { onSwitchToDynamicWorkspace(ws) }
-                                .padding(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween,
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            // Top row: Exact Waybar Workspace Number Badge + Close `×`
+                            // Top row: Exact Waybar Workspace Number Badge + SPLIT/WEB tag + Close `×`
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            if (isActive) c.accent else c.foreground.copy(alpha = 0.14f),
-                                            RoundedCornerShape(4.dp),
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Text(
-                                        text = "${ws.number}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                        ),
-                                        color = if (isActive) c.background else c.brightForeground,
-                                    )
-                                }
-
-                                if (ws.webUrl != null) {
-                                    Text(
-                                        text = "WEB",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = c.cyan,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                if (isActive) c.accent else c.foreground.copy(alpha = 0.14f),
+                                                RoundedCornerShape(4.dp),
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "${ws.number}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                            ),
+                                            color = if (isActive) c.background else c.brightForeground,
+                                        )
+                                    }
+                                    if (splitPkg != null) {
+                                        Text(
+                                            text = "SPLIT",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.6.sp,
+                                            ),
+                                            color = c.accent,
+                                        )
+                                    } else if (ws.webUrl != null) {
+                                        Text(
+                                            text = "WEB",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = c.cyan,
+                                        )
+                                    }
                                 }
 
                                 Icon(
@@ -271,84 +298,70 @@ fun WindowSwitcherOverlay(
                                 )
                             }
 
-                            // Center: Real full-color App icon or fetched Web-App favicon
-                            val iconBitmap = appInfo?.icon ?: webIcon
-                            if (iconBitmap != null) {
-                                Image(
-                                    bitmap = iconBitmap,
-                                    contentDescription = ws.label,
-                                    contentScale = ContentScale.Crop,
+                            // Main Live Visual Preview Body (Single Snapshot OR Stacked 2-Window Split Snapshots!)
+                            if (splitPkg != null) {
+                                Column(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(RoundedCornerShape(12.dp)),
-                                )
-                            } else if (ws.webUrl != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .background(c.cyan.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Public,
-                                        contentDescription = ws.label,
-                                        tint = c.cyan,
-                                        modifier = Modifier.size(26.dp),
+                                    WorkspaceSnapshotPane(
+                                        snapshot = topSnapshot,
+                                        iconBitmap = appInfo?.icon,
+                                        label = ws.label,
+                                        isWeb = false,
+                                        isCompact = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                    )
+                                    WorkspaceSnapshotPane(
+                                        snapshot = bottomSnapshot,
+                                        iconBitmap = splitAppInfo?.icon,
+                                        label = ws.splitLabel ?: splitAppInfo?.label ?: splitPkg.substringAfterLast('.'),
+                                        isWeb = false,
+                                        isCompact = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
                                     )
                                 }
                             } else {
+                                WorkspaceSnapshotPane(
+                                    snapshot = topSnapshot,
+                                    iconBitmap = appInfo?.icon ?: webIcon,
+                                    label = ws.label,
+                                    isWeb = ws.webUrl != null,
+                                    isCompact = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                )
+                            }
+
+                            // Optional 1-tap `⊞ TILE GAPS` button for Display-0 fullscreen apps
+                            if (splitPkg == null &&
+                                ws.webUrl == null &&
+                                com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(ws.packageName)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
-                                        .background(c.accent.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+                                        .fillMaxWidth()
+                                        .background(c.accent.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
+                                        .border(1.dp, c.accent, RoundedCornerShape(4.dp))
+                                        .clickable { onReTileWorkspace(ws.packageName) }
+                                        .padding(vertical = 3.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = ws.label.take(1).uppercase(),
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        text = "⊞ TILE GAPS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
                                         color = c.accent,
                                     )
-                                }
-                            }
-
-                            // Bottom: Exact App / Web-App Title + clear 1-tap `TILE WITH GAPS` button for fullscreen apps
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = ws.label,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                        fontSize = 12.sp,
-                                    ),
-                                    color = if (isActive) c.accent else c.brightForeground,
-                                    maxLines = 1,
-                                    textAlign = TextAlign.Center,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (ws.webUrl == null &&
-                                    com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(ws.packageName)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(c.accent.copy(alpha = 0.20f), RoundedCornerShape(4.dp))
-                                            .border(1.dp, c.accent, RoundedCornerShape(4.dp))
-                                            .clickable { onReTileWorkspace(ws.packageName) }
-                                            .padding(vertical = 3.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "⊞ TILE GAPS",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            ),
-                                            color = c.accent,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -473,5 +486,98 @@ private fun BaseWorkspacePill(
             color = if (isActive) c.accent else c.brightForeground,
             maxLines = 1,
         )
+    }
+}
+
+@Composable
+private fun WorkspaceSnapshotPane(
+    snapshot: ImageBitmap?,
+    iconBitmap: ImageBitmap?,
+    label: String,
+    isWeb: Boolean,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalOmarchyColors.current
+    val paneShape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = modifier
+            .clip(paneShape)
+            .background(c.background.copy(alpha = 0.9f))
+            .border(0.75.dp, c.foreground.copy(alpha = 0.18f), paneShape),
+    ) {
+        if (snapshot != null) {
+            Image(
+                bitmap = snapshot,
+                contentDescription = label,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val iconSize = if (isCompact) 30.dp else 44.dp
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .clip(RoundedCornerShape(8.dp)),
+                    )
+                } else if (isWeb) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = label,
+                        tint = c.cyan,
+                        modifier = Modifier.size(iconSize * 0.7f),
+                    )
+                } else {
+                    Text(
+                        text = label.take(1).uppercase(),
+                        style = if (isCompact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
+                        color = c.accent,
+                    )
+                }
+            }
+        }
+
+        // Sleek bottom app identity bar over the snapshot
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.72f))
+                .padding(horizontal = 6.dp, vertical = if (isCompact) 3.dp else 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(if (isCompact) 13.dp else 15.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (isCompact) 9.5.sp else 11.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = Color.White.copy(alpha = 0.94f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

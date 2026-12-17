@@ -4,6 +4,8 @@
 
     <!-- Required on Android 11+ to list all installed launchable apps -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Required on Android 9+ so Omarchy Menu -> Remove -> Uninstall actually opens Android's uninstall dialog -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Used solely to fetch user-configured RSS/Atom feeds in Workspace N -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Optional one-shot coarse location for Weather "My Location" button (zero background tracking) -->

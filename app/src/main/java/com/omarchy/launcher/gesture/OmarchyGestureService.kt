@@ -453,9 +453,18 @@ class OmarchyGestureService : AccessibilityService() {
 
         val swipeDownThreshold = dp(24f)
         val swipeHorizThreshold = dp(30f)
+        val longPressSlop = dp(12f)
         var downX = 0f
         var downY = 0f
         var gestureHandled = false
+
+        val splitLongPressRunnable = Runnable {
+            if (!gestureHandled && barView.isOverExpandToggle(downX)) {
+                gestureHandled = true
+                barView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                launchOmarchyOverlay(MainActivity.OVERLAY_SPLIT_PICKER)
+            }
+        }
 
         barView.setOnTouchListener { v, event ->
             val w = v.width.toFloat().coerceAtLeast(1f)
@@ -464,12 +473,19 @@ class OmarchyGestureService : AccessibilityService() {
                     downX = event.rawX
                     downY = event.rawY
                     gestureHandled = false
+                    handler.removeCallbacks(splitLongPressRunnable)
+                    if (barView.isOverExpandToggle(downX)) {
+                        handler.postDelayed(splitLongPressRunnable, 420L)
+                    }
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!gestureHandled) {
                         val dx = event.rawX - downX
                         val dy = event.rawY - downY
+                        if (abs(dx) > longPressSlop || abs(dy) > longPressSlop) {
+                            handler.removeCallbacks(splitLongPressRunnable)
+                        }
                         when {
                             dy > swipeDownThreshold && dy > abs(dx) -> {
                                 // HyperOS-style split pull-down:
@@ -496,8 +512,9 @@ class OmarchyGestureService : AccessibilityService() {
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!gestureHandled) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(splitLongPressRunnable)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && !gestureHandled) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         barView.handleTap(downX, w)
                     }
@@ -625,6 +642,10 @@ class OmarchyGestureService : AccessibilityService() {
         private var weatherStartX = 0f
         private var clockStartX = 0f
         private var batteryStartX = 0f
+
+        fun isOverExpandToggle(x: Float): Boolean {
+            return modeTogglePkg != null && modeToggleIsExpand && x in modeToggleStartX..modeToggleEndX
+        }
 
         fun handleTap(x: Float, totalWidth: Float) {
             if (x <= menuEndX) {
@@ -852,7 +873,10 @@ class OmarchyGestureService : AccessibilityService() {
             // 2. Spacious Workspace Strip — uses the FULL left half up to the camera punch-hole!
             val openApps = WorkspaceSessionManager.openWorkspaces.value
             val activeNum = if (isInThirdPartyApp) WorkspaceSessionManager.getActiveWorkspaceNumber() else activeHomePage
-            val notchLeftEdge = w * 0.44f
+            val centerX = w * 0.50f
+            val notchHalfW = w * 0.055f
+            val notchLeftEdge = centerX - notchHalfW
+            val notchRightEdge = centerX + notchHalfW
 
             prevArrowStartX = -1f
             prevArrowEndX = -1f
@@ -894,13 +918,12 @@ class OmarchyGestureService : AccessibilityService() {
                 com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(activePkgNow!!)
             val isPoppedFullscreen = isRealAppWs &&
                 isInThirdPartyApp &&
-                com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow!!)
+                (com.omarchy.launcher.compositor.HyprlandCompositorManager.isSessionBypassed(activePkgNow!!) ||
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(activePkgNow))
 
-            val controlsReserve = when {
-                isCurrentlyTiled || isPoppedFullscreen -> dp(78f)
-                isRealAppWs -> dp(32f)
-                else -> dp(4f)
-            }
+            // Only reserve room for `[⛶]`/`[⊡]` on the LEFT side of the camera notch;
+            // `[×]` sits symmetrically on the RIGHT side of the camera notch!
+            val controlsReserve = if (isCurrentlyTiled || isPoppedFullscreen) dp(26f) else dp(4f)
             val maxWsX = notchLeftEdge - controlsReserve
             val availableW = (maxWsX - cursorX).coerceAtLeast(0f)
 
@@ -954,9 +977,10 @@ class OmarchyGestureService : AccessibilityService() {
                 cursorX += textW + dp(12f)
             }
 
-            // Sleek Hyprland window controls right on the Waybar whenever viewing an app workspace (>= 2):
-            //  - Tiled app -> `[⛶]` (Expand Fullscreen) + `[×]` (Close)
-            //  - Fullscreen app -> `[⊡]` (Restore Hyprland Gaps) + `[×]` (Close)
+            // Sleek Hyprland window controls hugging the camera punch-hole with EXACT mirror symmetry:
+            //  - Left of notch:  `[⛶]` (Expand Fullscreen) or `[⊡]` (Restore Hyprland Gaps)
+            //  - Right of notch: `[×]` (Close & free RAM) — exact same distance from camera center!
+            val notchIconOffset = dp(12f)
             modeToggleStartX = -1f
             modeToggleEndX = -1f
             modeTogglePkg = null
@@ -964,15 +988,16 @@ class OmarchyGestureService : AccessibilityService() {
             closeBtnEndX = -1f
             closeBtnPkg = null
 
-            if ((isCurrentlyTiled || isPoppedFullscreen) && cursorX + dp(28f) <= notchLeftEdge) {
-                val bx = cursorX + dp(10f)
-                val boxSize = dp(13f)
+            if (isCurrentlyTiled || isPoppedFullscreen) {
+                val boxSize = dp(12.5f)
+                val modeCenterX = notchLeftEdge - notchIconOffset
+                val bx = (modeCenterX - boxSize / 2f).coerceAtLeast(cursorX + dp(4f))
                 val topY = centerY - boxSize / 2f
                 iconStrokePaint.color = activeAccentColor
                 iconStrokePaint.strokeWidth = dp(1.45f)
                 if (isCurrentlyTiled) {
                     // Crisp `[⛶]` expand corners icon -> 1-tap Fullscreen
-                    val seg = dp(4f)
+                    val seg = dp(3.8f)
                     canvas.drawLine(bx, topY, bx + seg, topY, iconStrokePaint)
                     canvas.drawLine(bx, topY, bx, topY + seg, iconStrokePaint)
                     canvas.drawLine(bx + boxSize - seg, topY, bx + boxSize, topY, iconStrokePaint)
@@ -990,108 +1015,60 @@ class OmarchyGestureService : AccessibilityService() {
                     canvas.drawRect(tempRect, iconStrokePaint)
                     modeToggleIsExpand = false
                 }
-                modeToggleStartX = cursorX + dp(2f)
-                modeToggleEndX = bx + boxSize + dp(8f)
+                modeToggleStartX = (bx - dp(6f)).coerceAtLeast(cursorX)
+                modeToggleEndX = notchLeftEdge + dp(4f)
                 modeTogglePkg = activePkgNow
-                // Generous dead-zone gap + subtle vertical separator tick so you never mis-tap `[×]`!
-                val sepX = modeToggleEndX + dp(5f)
-                if (isRealAppWs && sepX + dp(22f) <= notchLeftEdge) {
-                    iconStrokePaint.color = Color.argb(
-                        75,
-                        Color.red(activeFgColor),
-                        Color.green(activeFgColor),
-                        Color.blue(activeFgColor),
-                    )
-                    iconStrokePaint.strokeWidth = dp(1f)
-                    canvas.drawLine(sepX, centerY - dp(5f), sepX, centerY + dp(5f), iconStrokePaint)
-                }
-                cursorX = modeToggleEndX + dp(10f)
             }
 
-            if (isRealAppWs && cursorX + dp(22f) <= notchLeftEdge) {
-                val cx = cursorX + dp(10f)
+            // 3. Right Side of Camera Notch: `[×]` (mirrored on app workspaces) + spacious 3-item `spaceBetween`
+            //    status cluster (Weather · Clock · Battery). Swipe down on Waybar -> unified Media + Notifications!
+            var rightClusterStart = notchRightEdge + dp(12f)
+            if (isRealAppWs) {
                 val r = dp(4.5f)
+                val closeCenterX = notchRightEdge + notchIconOffset
                 iconStrokePaint.color = activeRedColor
-                iconStrokePaint.strokeWidth = dp(1.45f)
-                canvas.drawLine(cx - r, centerY - r, cx + r, centerY + r, iconStrokePaint)
-                canvas.drawLine(cx + r, centerY - r, cx - r, centerY + r, iconStrokePaint)
-                closeBtnStartX = cursorX
-                closeBtnEndX = cx + r + dp(10f)
+                iconStrokePaint.strokeWidth = dp(1.5f)
+                canvas.drawLine(closeCenterX - r, centerY - r, closeCenterX + r, centerY + r, iconStrokePaint)
+                canvas.drawLine(closeCenterX + r, centerY - r, closeCenterX - r, centerY + r, iconStrokePaint)
+                closeBtnStartX = notchRightEdge - dp(4f)
+                closeBtnEndX = closeCenterX + r + dp(8f)
                 closeBtnPkg = activePkgNow
+                rightClusterStart = closeBtnEndX + dp(8f)
             }
 
-            // 3. Right Side Status Cluster: Weather (`-4°`) + Clock (`03:26`) + Vertical Battery (`100%`)
+            notifStartX = -1f
+            notifEndX = -1f
+            mediaStartX = -1f
+            mediaEndX = -1f
+
+            // Distribute the 3 core right-side items (Weather · Clock · Battery) with generous `spaceBetween`
             val batText = "$cachedBatteryPercent%"
             val clockText = timeFormat.format(Date())
             val weatherText = activeWeatherLabel
-
             val batTextW = batteryTextPaint.measureText(batText)
             val batIconW = dp(7.5f)
             val batGap = dp(3.5f)
+            val batTotalW = batIconW + batGap + batTextW
             val clockW = clockTextPaint.measureText(clockText)
             val weatherW = weatherTextPaint.measureText(weatherText)
-            val gap = dp(9f)
 
-            val batTextX = w - padX - batTextW
-            val batIconX = batTextX - batGap - batIconW
-            val clockX = batIconX - gap - clockW
-            val weatherX = clockX - gap - weatherW
+            val rightEdge = w - padX
+            val totalAvailW = (rightEdge - rightClusterStart).coerceAtLeast(0f)
+            val coreW = weatherW + clockW + batTotalW
+            val evenGap = ((totalAvailW - coreW) / 2f).coerceAtLeast(dp(8f))
 
-            batteryStartX = batIconX - gap / 2f
-            clockStartX = clockX - gap / 2f
-            weatherStartX = weatherX - gap / 2f
+            var rx = rightClusterStart
+            weatherStartX = rx - dp(6f)
+            canvas.drawText(weatherText, rx, baseline, weatherTextPaint)
+            rx += weatherW + evenGap
 
-            canvas.drawText(weatherText, weatherX, baseline, weatherTextPaint)
-            canvas.drawText(clockText, clockX, baseline, clockTextPaint)
-            drawBatteryIcon(canvas, batIconX, centerY, cachedBatteryPercent, batteryColor)
-            canvas.drawText(batText, batTextX, baseline, batteryTextPaint)
+            clockStartX = rx - evenGap * 0.5f
+            canvas.drawText(clockText, rx, baseline, clockTextPaint)
+            rx += clockW + evenGap
 
-            // 4. Notification Bell pinned cleanly in the breathing room right beside the camera notch!
-            val notchRightEdge = w * 0.565f
-            val bellAvailable = weatherStartX - notchRightEdge
-            if (bellAvailable >= dp(18f)) {
-                val bellColor = if (activeUnreadCount > 0) {
-                    activeAccentColor
-                } else {
-                    Color.argb(
-                        145,
-                        Color.red(activeFgColor),
-                        Color.green(activeFgColor),
-                        Color.blue(activeFgColor),
-                    )
-                }
-                val bellCenterX = notchRightEdge + dp(10f)
-                drawBellIcon(canvas, bellCenterX, centerY, bellColor)
-                var bellRight = bellCenterX + dp(8f)
-                if (activeUnreadCount > 0) {
-                    val badge = "$activeUnreadCount"
-                    canvas.drawText(badge, bellRight, baseline, unreadTextPaint)
-                    bellRight += unreadTextPaint.measureText(badge) + dp(3f)
-                }
-                notifStartX = notchRightEdge - dp(2f)
-                notifEndX = bellRight + dp(4f)
-                mediaStartX = -1f
-                mediaEndX = -1f
-
-                // 5. Sleek MPRIS Media Note (`♫`) right beside the Bell whenever media is active!
-                val mediaSpaceLeft = weatherStartX - notifEndX
-                if (activeHasMedia && mediaSpaceLeft >= dp(18f)) {
-                    val notePaint = if (activeMediaIsPlaying) accentTextPaint else dimTextPaint
-                    val noteText = "♫"
-                    val noteW = notePaint.measureText(noteText)
-                    val noteX = notifEndX + ((mediaSpaceLeft - noteW) / 2f).coerceAtLeast(dp(3f))
-                    canvas.drawText(noteText, noteX, baseline, notePaint)
-                    mediaStartX = notifEndX + dp(1f)
-                    mediaEndX = weatherStartX
-                } else {
-                    notifEndX = maxOf(notifEndX, weatherStartX)
-                }
-            } else {
-                notifStartX = -1f
-                notifEndX = -1f
-                mediaStartX = -1f
-                mediaEndX = -1f
-            }
+            batteryStartX = rx - evenGap * 0.5f
+            drawBatteryIcon(canvas, rx, centerY, cachedBatteryPercent, batteryColor)
+            canvas.drawText(batText, rx + batIconW + batGap, baseline, batteryTextPaint)
         }
     }
 
@@ -1398,8 +1375,18 @@ class OmarchyGestureService : AccessibilityService() {
     }
 
     private fun launchOmarchyOverlay(overlay: String) {
-        val intent = Intent(this, OmarchyOverlayActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        // When already on Home Desktop OR viewing a live Hyprland-tiled VirtualDisplay app,
+        // deliver directly to MainActivity (SINGLE_TOP) so we NEVER launch a second Activity
+        // and NEVER pause the live tiled video/media app playing in the background!
+        val targetCls = if (MainActivity.isHomeForeground) {
+            MainActivity::class.java
+        } else {
+            OmarchyOverlayActivity::class.java
+        }
+        val intent = Intent(this, targetCls).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION
             putExtra(MainActivity.EXTRA_OPEN_OVERLAY, overlay)
         }
         startActivity(intent)

@@ -424,7 +424,7 @@ fun OmarchyMenu(
             ) { current ->
                 when (current) {
                     MenuSection.ROOT -> {
-                        val rootRows = listOf(
+                        val launchRows = listOf(
                             MenuEntry(Icons.Rounded.Apps, "Apps", subtitle = "${state.apps.size}", hasSubmenu = true) {
                                 onOpenWalker("")
                             },
@@ -432,14 +432,37 @@ fun OmarchyMenu(
                                 section = MenuSection.WEB_APPS
                                 filter = ""
                             },
-                            MenuEntry(Icons.Rounded.Bolt, "Trigger", subtitle = "Actions", hasSubmenu = true) {
-                                section = MenuSection.TRIGGER
-                                filter = ""
+                            MenuEntry(Icons.Rounded.Layers, "Workspaces", subtitle = "${state.dynamicWorkspaces.size} open", accentColor = c.accent, hasSubmenu = true) {
+                                onOpenSwitcher()
                             },
+                        )
+                        val workspaceRows = listOf(
                             MenuEntry(Icons.Rounded.Palette, "Style", subtitle = state.activePalette.displayName, hasSubmenu = true) {
                                 section = MenuSection.STYLE
                                 filter = ""
                             },
+                            MenuEntry(Icons.Rounded.Widgets, "Widgets", subtitle = "btop / notes", hasSubmenu = true) {
+                                onOpenWidgets()
+                            },
+                            MenuEntry(Icons.Rounded.Notifications, "Notifications & Media", subtitle = "${state.notifications.size}", accentColor = c.accent, hasSubmenu = true) {
+                                onOpenNotifications()
+                            },
+                            MenuEntry(Icons.Rounded.WbSunny, "Weather", subtitle = state.activeCityWeather?.let { "${it.city.name} ${it.tempC}°" } ?: "World", accentColor = c.yellow, hasSubmenu = true) {
+                                onOpenWeather()
+                            },
+                            MenuEntry(Icons.Rounded.RssFeed, "Feeds", subtitle = "${state.preferences.feedSources.size} sites", hasSubmenu = true) {
+                                onOpenFeeds()
+                            },
+                            MenuEntry(Icons.Rounded.NotificationsNone, "Reminders", subtitle = "${state.preferences.reminders.size}", hasSubmenu = true) {
+                                section = MenuSection.REMINDERS
+                                filter = ""
+                            },
+                            MenuEntry(Icons.Rounded.Bolt, "Quick Actions", subtitle = "calc / web", hasSubmenu = true) {
+                                section = MenuSection.TRIGGER
+                                filter = ""
+                            },
+                        )
+                        val systemRows = listOf(
                             MenuEntry(Icons.Rounded.DeleteOutline, "Remove", subtitle = "Apps / Themes / Web", accentColor = c.red, hasSubmenu = true) {
                                 section = MenuSection.REMOVE
                                 filter = ""
@@ -454,36 +477,37 @@ fun OmarchyMenu(
                                 section = MenuSection.GESTURES
                                 filter = ""
                             },
-                            MenuEntry(Icons.Rounded.Widgets, "Widgets", subtitle = "btop / media", hasSubmenu = true) {
-                                onOpenWidgets()
-                            },
-                            MenuEntry(Icons.Rounded.WbSunny, "Weather", subtitle = state.activeCityWeather?.let { "${it.city.name} ${it.tempC}°" } ?: "World", accentColor = c.yellow, hasSubmenu = true) {
-                                onOpenWeather()
-                            },
-                            MenuEntry(Icons.Rounded.Notifications, "Notifications", subtitle = "${state.notifications.size}", accentColor = c.accent, hasSubmenu = true) {
-                                onOpenNotifications()
-                            },
-                            MenuEntry(Icons.Rounded.RssFeed, "Feeds", subtitle = "${state.preferences.feedSources.size} sites", hasSubmenu = true) {
-                                onOpenFeeds()
-                            },
-                            MenuEntry(Icons.Rounded.NotificationsNone, "Reminders", subtitle = "${state.preferences.reminders.size}", hasSubmenu = true) {
-                                section = MenuSection.REMINDERS
-                                filter = ""
-                            },
-                            MenuEntry(Icons.Rounded.Tune, "Setup", hasSubmenu = true) {
+                            MenuEntry(Icons.Rounded.Tune, "Setup", subtitle = state.shizukuStatus.label, hasSubmenu = true) {
                                 section = MenuSection.SETUP
                                 filter = ""
                             },
-                            MenuEntry(Icons.Rounded.Info, "About", hasSubmenu = true) {
+                            MenuEntry(Icons.Rounded.Info, "About", subtitle = "v${com.omarchy.launcher.BuildConfig.VERSION_NAME}", hasSubmenu = true) {
                                 section = MenuSection.ABOUT
                                 filter = ""
                             },
-                        ).filter {
-                            filter.isBlank() || it.label.contains(filter, ignoreCase = true)
-                        }
+                        )
 
                         LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
-                            items(rootRows) { row -> SleekMenuRow(entry = row) }
+                            item { MenuGroupHeader("LAUNCH") }
+                            items(launchRows) { row -> SleekMenuRow(entry = row) }
+                            item {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = c.foreground.copy(alpha = 0.12f),
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                                MenuGroupHeader("WORKSPACE & STYLE")
+                            }
+                            items(workspaceRows) { row -> SleekMenuRow(entry = row) }
+                            item {
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = c.foreground.copy(alpha = 0.12f),
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                                MenuGroupHeader("SYSTEM")
+                            }
+                            items(systemRows) { row -> SleekMenuRow(entry = row) }
                         }
                     }
 
@@ -871,8 +895,15 @@ fun OmarchyMenu(
 
                     MenuSection.REMOVE -> {
                         var activeTab by remember { mutableStateOf(RemoveTab.APPS) }
+                        var removeQuery by remember { mutableStateOf("") }
                         val customThemes = remember(state.themes) {
                             state.themes.filter { it.slug.startsWith("custom-") }
+                        }
+                        val filteredApps = remember(state.apps, removeQuery) {
+                            val q = removeQuery.trim()
+                            if (q.isEmpty()) state.apps else state.apps.filter {
+                                it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
+                            }
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
                             LazyRow(
@@ -914,12 +945,38 @@ fun OmarchyMenu(
                                     }
                                 }
                             }
+                            if (activeTab == RemoveTab.APPS) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                        .background(c.darkerBackground.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
+                                        .border(1.dp, c.foreground.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                ) {
+                                    if (removeQuery.isEmpty()) {
+                                        Text(
+                                            text = "Filter apps to hide or uninstall...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.foreground.copy(alpha = 0.45f),
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = removeQuery,
+                                        onValueChange = { removeQuery = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(color = c.brightForeground),
+                                        cursorBrush = SolidColor(c.red),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
                             HorizontalDivider(thickness = 0.5.dp, color = c.foreground.copy(alpha = 0.14f))
 
                             LazyColumn(modifier = Modifier.padding(vertical = 4.dp)) {
                                 when (activeTab) {
                                     RemoveTab.APPS -> {
-                                        items(state.apps, key = { it.packageName }) { app ->
+                                        items(filteredApps, key = { it.packageName }) { app ->
                                             val isHidden = app.packageName in state.preferences.hiddenPackages
                                             Row(
                                                 modifier = Modifier
@@ -1207,25 +1264,14 @@ fun OmarchyMenu(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "EDGE GESTURE MAP",
+                                        text = "GESTURE MAP",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = c.accent,
                                     )
                                     Text(
-                                        text = "Left / Right edge  →  Back\nBottom center      →  Home (hold: Recents)\nBottom left        →  Walker Search\nBottom right       →  Omarchy Menu\nTop Waybar pull    →  Notification Shade",
-                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+                                        text = "Bottom rail ← / →    →  Carousel Workspaces\nBottom rail ↑        →  Home / Exit Fullscreen\nHome swipe ↑         →  Apps & Walker Search\nWaybar pull ↓        →  Media + Notifications\nWaybar right pull ↓  →  Android Quick Settings\nWaybar [⛶]/[⊡] & [×] →  Fullscreen / Tile / Close\nMenu swipe ↓ / ← / → →  Close Overlay",
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                                         color = c.foreground.copy(alpha = 0.85f),
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = "HYPEROS GLOBAL HIDE (ADB ONCE)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = c.accent,
-                                    )
-                                    Text(
-                                        text = "adb shell settings put global force_fsg_nav_bar 1\nadb shell settings put global hide_gesture_line 1",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = c.green,
                                     )
                                 }
                             }
@@ -1334,7 +1380,7 @@ fun OmarchyMenu(
                                 color = c.accent,
                             )
                             Text(
-                                text = "Version: 0.10.0-alpha\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nTheme: ${state.activePalette.displayName} (${state.activePalette.slug}.toml)\nPackages: ${state.apps.size} installed\nGestures: ${if (state.isGestureServiceActive) "Active" else "Not enabled"}",
+                                text = "Version: v${com.omarchy.launcher.BuildConfig.VERSION_NAME}\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}\nAndroid: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\nTheme: ${state.activePalette.displayName} (${state.activePalette.slug}.toml)\nPackages: ${state.apps.size} installed\nCompositor: ${state.shizukuStatus.label}\nGestures: ${if (state.isGestureServiceActive) "Active" else "Not enabled"}",
                                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                                 color = c.foreground,
                             )
@@ -1363,6 +1409,21 @@ private data class MenuEntry(
     val hasSubmenu: Boolean = false,
     val onClick: () -> Unit,
 )
+
+@Composable
+private fun MenuGroupHeader(title: String) {
+    val c = LocalOmarchyColors.current
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+        ),
+        color = c.accent.copy(alpha = 0.72f),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 3.dp),
+    )
+}
 
 @Composable
 private fun SleekMenuRow(entry: MenuEntry) {

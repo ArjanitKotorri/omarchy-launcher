@@ -35,18 +35,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omarchy.launcher.media.OmarchyMediaSession
 import com.omarchy.launcher.notifications.OmarchyNotification
 import com.omarchy.launcher.theme.LocalOmarchyColors
+import com.omarchy.launcher.ui.media.OmarchyMediaCard
 
 /**
- * Omarchy-themed Notification Center Overlay.
- * Displays live Android notifications styled in your active `colors.toml` theme:
- * tap to open the source app, tap `×` to dismiss, or `Clear All`.
+ * Omarchy-themed Notification & Media Control Center Overlay.
+ * Displays live multi-session Media Player + Android notifications styled in your active `colors.toml` theme.
  */
 @Composable
 fun NotificationsPanel(
     notifications: List<OmarchyNotification>,
     isServiceConnected: Boolean,
+    mediaSessions: List<OmarchyMediaSession> = emptyList(),
+    activeMediaSession: OmarchyMediaSession? = null,
+    onSelectMediaSession: (String) -> Unit = {},
+    onMediaPlayPause: (String) -> Unit = {},
+    onMediaPrev: (String) -> Unit = {},
+    onMediaNext: (String) -> Unit = {},
+    onMediaSeekTo: (String, Long) -> Unit = { _, _ -> },
+    onOpenMediaApp: (String) -> Unit = {},
     onOpenNotification: (OmarchyNotification) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearAll: () -> Unit,
@@ -70,7 +79,7 @@ fun NotificationsPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
                 .background(c.background.copy(alpha = 0.96f))
                 .border(1.5.dp, c.accent)
                 .clickable(
@@ -131,6 +140,23 @@ fun NotificationsPanel(
                 }
             }
 
+            if (mediaSessions.isNotEmpty() || activeMediaSession != null) {
+                OmarchyMediaCard(
+                    sessions = mediaSessions,
+                    activeSession = activeMediaSession,
+                    onSelectSession = onSelectMediaSession,
+                    onPlayPause = onMediaPlayPause,
+                    onPrev = onMediaPrev,
+                    onNext = onMediaNext,
+                    onSeekTo = onMediaSeekTo,
+                    onOpenSourceApp = { key ->
+                        onOpenMediaApp(key)
+                        onDismiss()
+                    },
+                    compact = true,
+                )
+            }
+
             if (!isServiceConnected) {
                 Row(
                     modifier = Modifier
@@ -157,7 +183,7 @@ fun NotificationsPanel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 28.dp),
+                        .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

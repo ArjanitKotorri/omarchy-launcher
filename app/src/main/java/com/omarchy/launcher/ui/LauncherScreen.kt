@@ -264,12 +264,14 @@ fun LauncherScreen(
                 onSwitchToDynamicWorkspace = viewModel::switchToDynamicWorkspace,
                 onCloseDynamicWorkspace = viewModel::closeDynamicWorkspace,
                 onPopToNativeFullscreen = viewModel::popWorkspaceToNativeFullscreen,
+                onSwapSplitWorkspace = viewModel::swapSplitWorkspace,
+                onCloseSplitBottom = viewModel::closeSplitBottom,
                 onLaunchApp = viewModel::launchApp,
                 onTogglePin = viewModel::togglePin,
                 onOpenCalendar = viewModel::toggleCalendar,
                 onToggleWidgets = viewModel::toggleWidgets,
-                onMediaPlayPause = viewModel::mediaPlayPause,
-                onMediaNext = viewModel::mediaNext,
+                onMediaPlayPause = { key -> viewModel.mediaPlayPause(key) },
+                onMediaNext = { key -> viewModel.mediaNext(key) },
                 onOpenMedia = viewModel::openMedia,
                 onAddFeedUrl = viewModel::addFeedByUrl,
                 onRemoveFeedSource = viewModel::removeFeedSource,
@@ -313,7 +315,6 @@ fun LauncherScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val np = state.nowPlaying
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -342,35 +343,6 @@ fun LauncherScreen(
                                 ),
                                 color = c.brightForeground.copy(alpha = 0.82f),
                             )
-                        }
-                        if (np != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(c.background.copy(alpha = 0.56f))
-                                    .border(0.75.dp, c.foreground.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-                                    .clickable { viewModel.openNotifications() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = "Now Playing",
-                                    tint = c.accent,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = np.title,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = c.brightForeground.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
 
@@ -402,11 +374,19 @@ fun LauncherScreen(
                 }
 
                 val pageCount = dockPages.size
-                val infiniteStart = if (pageCount > 1) (Int.MAX_VALUE / 2) - ((Int.MAX_VALUE / 2) % pageCount) else 0
+                val virtualPages = if (pageCount > 1) 10_000 else 1
+                val infiniteStart = if (pageCount > 1) 5_000 - (5_000 % pageCount) else 0
                 val dockPagerState = rememberPagerState(
                     initialPage = infiniteStart,
-                    pageCount = { if (pageCount > 1) Int.MAX_VALUE else 1 },
+                    pageCount = { virtualPages },
                 )
+                // Apps load asynchronously after first composition (pageCount 1 -> N), so re-center
+                // at `infiniteStart` once multiple dock pages exist so swiping left/right ALWAYS wraps!
+                LaunchedEffect(pageCount) {
+                    if (pageCount > 1 && dockPagerState.currentPage < 100) {
+                        dockPagerState.scrollToPage(infiniteStart)
+                    }
+                }
                 val activeDockPage = if (pageCount > 1) Math.floorMod(dockPagerState.currentPage, pageCount) else 0
 
                 val dockShape = RoundedCornerShape(10.dp)
@@ -649,6 +629,14 @@ fun LauncherScreen(
             NotificationsPanel(
                 notifications = state.notifications,
                 isServiceConnected = state.isNotificationServiceConnected,
+                mediaSessions = state.mediaSessions,
+                activeMediaSession = state.activeMediaSession,
+                onSelectMediaSession = viewModel::selectMediaSession,
+                onMediaPlayPause = { key -> viewModel.mediaPlayPause(key) },
+                onMediaPrev = { key -> viewModel.mediaPrev(key) },
+                onMediaNext = { key -> viewModel.mediaNext(key) },
+                onMediaSeekTo = { key, pos -> viewModel.mediaSeekTo(key, pos) },
+                onOpenMediaApp = { key -> viewModel.openMediaSourceApp(key) },
                 onOpenNotification = viewModel::openNotification,
                 onDismissNotification = viewModel::dismissNotification,
                 onClearAll = viewModel::clearAllNotifications,
@@ -660,12 +648,14 @@ fun LauncherScreen(
         // Omarchy MPRIS Media Player Overlay (Unified Motion)
         OmarchyOverlayMotion(visible = state.isMediaOpen, onDismiss = viewModel::closeOverlays) {
             com.omarchy.launcher.ui.media.MediaPlayerOverlay(
-                nowPlaying = state.nowPlaying,
-                onPlayPause = viewModel::mediaPlayPause,
-                onPrev = viewModel::mediaPrev,
-                onNext = viewModel::mediaNext,
-                onSeekTo = viewModel::mediaSeekTo,
-                onOpenSourceApp = viewModel::openMediaSourceApp,
+                sessions = state.mediaSessions,
+                activeSession = state.activeMediaSession,
+                onSelectSession = viewModel::selectMediaSession,
+                onPlayPause = { key -> viewModel.mediaPlayPause(key) },
+                onPrev = { key -> viewModel.mediaPrev(key) },
+                onNext = { key -> viewModel.mediaNext(key) },
+                onSeekTo = { key, pos -> viewModel.mediaSeekTo(key, pos) },
+                onOpenSourceApp = { key -> viewModel.openMediaSourceApp(key) },
                 onDismiss = viewModel::closeOverlays,
             )
         }
@@ -678,9 +668,9 @@ fun LauncherScreen(
                 onOpenNewReminder = { viewModel.openWalker(">remind ") },
                 onRemoveReminder = viewModel::removeReminder,
                 onOpenWeather = viewModel::openWeather,
-                onMediaPlayPause = viewModel::mediaPlayPause,
-                onMediaNext = viewModel::mediaNext,
-                onMediaPrev = viewModel::mediaPrev,
+                onMediaPlayPause = { viewModel.mediaPlayPause() },
+                onMediaNext = { viewModel.mediaNext() },
+                onMediaPrev = { viewModel.mediaPrev() },
                 onNextBackground = viewModel::nextBackground,
                 onToggleNavBar = viewModel::toggleSystemNavBar,
                 onOpenWifi = viewModel::openWifiSettings,
@@ -693,13 +683,23 @@ fun LauncherScreen(
 
         // Walker Universal Search Palette (Unified Motion)
         OmarchyOverlayMotion(visible = state.isWalkerOpen, onDismiss = viewModel::closeOverlays) {
+            val canSplit = state.dynamicWorkspaces.any {
+                it.webUrl == null &&
+                    com.omarchy.launcher.compositor.HyprlandCompositorManager.canTilePackage(it.packageName)
+            }
             WalkerOverlay(
                 query = state.searchQuery,
                 results = state.walkerResults,
+                recentApps = state.recentApps,
+                appLaunchCounts = state.preferences.appLaunchCounts,
+                appLastUsed = state.preferences.appLastUsed,
+                splitTargetWorkspace = state.splitTargetWorkspace,
+                canSplit = canSplit,
                 onQueryChange = viewModel::onSearchQueryChange,
                 onExecuteResult = viewModel::executeWalkerResult,
                 onPinApp = viewModel::togglePin,
                 onFloatApp = viewModel::launchAppFloating,
+                onSplitApp = viewModel::splitWorkspaceWithApp,
                 onDismiss = viewModel::closeOverlays,
             )
         }

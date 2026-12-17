@@ -96,8 +96,16 @@ class MainActivity : ComponentActivity() {
                         s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen || s.isFocusSearchOpen || s.isMediaOpen -> viewModel.closeOverlays()
                         s.activeWorkspace >= 2 -> {
                             val dyn = s.dynamicWorkspaces.getOrNull(s.activeWorkspace - 2)
-                            if (dyn != null && com.omarchy.launcher.compositor.HyprlandCompositorManager.injectBack(dyn.packageName)) {
-                                // Forwarded Back straight into the live Hyprland-tiled VirtualDisplay app!
+                            val targetPkg = if (dyn != null) {
+                                val focused = com.omarchy.launcher.data.WorkspaceSessionManager.focusedTiledPackage
+                                if (focused != null && (focused == dyn.packageName || focused == dyn.splitPackageName)) {
+                                    focused
+                                } else {
+                                    dyn.packageName
+                                }
+                            } else null
+                            if (targetPkg != null && com.omarchy.launcher.compositor.HyprlandCompositorManager.injectBack(targetPkg)) {
+                                // Forwarded Back straight into the focused live Hyprland-tiled VirtualDisplay app!
                             } else {
                                 viewModel.setWorkspace(1)
                             }
@@ -208,12 +216,14 @@ class MainActivity : ComponentActivity() {
         }
         when (intent?.getStringExtra(EXTRA_OPEN_OVERLAY)) {
             OVERLAY_WALKER -> viewModel.openWalker()
+            OVERLAY_SPLIT_PICKER -> viewModel.openSplitPicker()
             OVERLAY_MENU -> viewModel.openMenu()
             OVERLAY_SWITCHER -> viewModel.openSwitcher()
             OVERLAY_WEATHER -> viewModel.openWeather()
             OVERLAY_CALENDAR -> viewModel.toggleCalendar()
             OVERLAY_NOTIFICATIONS -> viewModel.openNotifications()
             OVERLAY_MEDIA -> viewModel.openMedia()
+            OVERLAY_WIDGETS -> viewModel.toggleWidgets()
             OVERLAY_SETUP -> viewModel.openSetupWizard()
         }
     }
@@ -259,6 +269,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_OVERLAY = "com.omarchy.launcher.OPEN_OVERLAY"
         const val EXTRA_WORKSPACE_INDEX = "com.omarchy.launcher.WORKSPACE_INDEX"
         const val OVERLAY_WALKER = "walker"
+        const val OVERLAY_SPLIT_PICKER = "split_picker"
         const val OVERLAY_MENU = "menu"
         const val OVERLAY_SWITCHER = "switcher"
         const val OVERLAY_WEATHER = "weather"

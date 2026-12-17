@@ -23,6 +23,8 @@ data class DynamicAppWorkspace(
     val label: String,
     val webUrl: String? = null,
     val themeSlug: String? = null,
+    val splitPackageName: String? = null,
+    val splitLabel: String? = null,
 )
 
 /**
@@ -46,6 +48,9 @@ object WorkspaceSessionManager {
 
     @Volatile
     private var pendingHomeWorkspace: Int = -1
+
+    @Volatile
+    var focusedTiledPackage: String? = null
 
     fun consumePendingHomeWorkspace(): Int {
         val v = pendingHomeWorkspace
@@ -219,6 +224,8 @@ object WorkspaceSessionManager {
         val liveTasks = ShizukuTaskEngine.getLiveRecentTasks(context) ?: return false
         val now = SystemClock.elapsedRealtime()
         val livePkgs = liveTasks.mapTo(mutableSetOf()) { it.packageName }
+        val existingByPkg = _openWorkspaces.value.associateBy { it.packageName }
+        val activeSplitBottomPkgs = _openWorkspaces.value.mapNotNull { it.splitPackageName }.toSet()
         // Preserve web apps, active VirtualDisplay tiles, and any app mid-transition via [⊡] reTileWorkspace!
         val preserved = _openWorkspaces.value.filter { ws ->
             ws.webUrl != null ||
@@ -227,13 +234,18 @@ object WorkspaceSessionManager {
                         (reTilingUntil[ws.packageName] ?: 0L) > now
                     ))
         }
-        val osEntries = liveTasks.map { t ->
-            DynamicAppWorkspace(
-                number = 2,
-                packageName = t.packageName,
-                label = t.label,
-            )
-        }
+        val osEntries = liveTasks
+            .filterNot { it.packageName in activeSplitBottomPkgs }
+            .map { t ->
+                val prev = existingByPkg[t.packageName]
+                DynamicAppWorkspace(
+                    number = 2,
+                    packageName = t.packageName,
+                    label = t.label,
+                    splitPackageName = prev?.splitPackageName,
+                    splitLabel = prev?.splitLabel,
+                )
+            }
         val merged = (osEntries + preserved).mapIndexed { idx, item ->
             item.copy(number = 2 + idx)
         }
@@ -277,6 +289,13 @@ object WorkspaceSessionManager {
 
     fun closeWorkspace(packageName: String) {
         recentlyClosedAt[packageName] = SystemClock.elapsedRealtime()
+        val closingWs = _openWorkspaces.value.find { it.packageName == packageName }
+        closingWs?.splitPackageName?.let { sp ->
+            recentlyClosedAt[sp] = SystemClock.elapsedRealtime()
+            com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(sp)
+            com.omarchy.launcher.compositor.WorkspaceSnapshotCache.evict(sp)
+        }
+        com.omarchy.launcher.compositor.WorkspaceSnapshotCache.evict(packageName)
         val next = _openWorkspaces.value
             .filterNot { it.packageName == packageName }
             .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
@@ -290,7 +309,11 @@ object WorkspaceSessionManager {
 
     fun clearAllWorkspaces() {
         val now = SystemClock.elapsedRealtime()
-        _openWorkspaces.value.forEach { recentlyClosedAt[it.packageName] = now }
+        _openWorkspaces.value.forEach { ws ->
+            recentlyClosedAt[ws.packageName] = now
+            ws.splitPackageName?.let { recentlyClosedAt[it] = now }
+        }
+        com.omarchy.launcher.compositor.WorkspaceSnapshotCache.clearAll()
         if (_openWorkspaces.value.isNotEmpty()) {
             _openWorkspaces.value = emptyList()
         }
@@ -335,11 +358,106 @@ object WorkspaceSessionManager {
         }
     }
 
-    /** Lifecycle-safe close from Waybar: releases VirtualDisplay, removes OS task, returns Home. */
+    /**
+     * Attaches `packageName` as the bottom Hyprland split pane on `workspaceNumber`.
+     * If `packageName` was open as its own standalone workspace, merges it cleanly into the split.
+     */
+    fun splitWorkspaceWith(workspaceNumber: Int, packageName: String, label: String): Int {
+        recentlyClosedAt.remove(packageName)
+        val current = _openWorkspaces.value
+        val host = current.find { it.number == workspaceNumber } ?: return workspaceNumber
+        if (host.packageName == packageName) return host.number
+        // Release any previous bottom split pane on this workspace if replacing it
+        host.splitPackageName?.takeIf { it != packageName }?.let { oldSplit ->
+            com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(oldSplit)
+        }
+        val cleaned = current
+            .filterNot { it.packageName == packageName && it.number != host.number }
+            .map { ws ->
+                if (ws.packageName == host.packageName) {
+                    ws.copy(splitPackageName = packageName, splitLabel = label)
+                } else if (ws.splitPackageName == packageName) {
+                    ws.copy(splitPackageName = null, splitLabel = null)
+                } else {
+                    ws
+                }
+            }
+            .mapIndexed { idx, item -> item.copy(number = 2 + idx) }
+        _openWorkspaces.value = cleaned
+        focusedTiledPackage = packageName
+        persist()
+        OmarchyGestureService.invalidateWaybar()
+        return cleaned.find { it.packageName == host.packageName }?.number ?: workspaceNumber
+    }
+
+    /** Swaps Top <-> Bottom panes on a split Hyprland workspace. */
+    fun swapSplitWorkspace(workspaceNumber: Int) {
+        val updated = _openWorkspaces.value.map { ws ->
+            val sp = ws.splitPackageName
+            if (ws.number == workspaceNumber && sp != null) {
+                ws.copy(
+                    packageName = sp,
+                    label = ws.splitLabel ?: sp.substringAfterLast('.'),
+                    splitPackageName = ws.packageName,
+                    splitLabel = ws.label,
+                )
+            } else {
+                ws
+            }
+        }
+        _openWorkspaces.value = updated
+        persist()
+        OmarchyGestureService.invalidateWaybar()
+    }
+
+    /** Closes either the bottom or top pane of a split workspace and expands the remaining pane to 100%. */
+    fun closeSplitPane(context: Context, workspaceNumber: Int, closeBottom: Boolean) {
+        val appCtx = context.applicationContext
+        val ws = _openWorkspaces.value.find { it.number == workspaceNumber } ?: return
+        val bottomPkg = ws.splitPackageName ?: return
+        val pkgToClose = if (closeBottom) bottomPkg else ws.packageName
+        recentlyClosedAt[pkgToClose] = SystemClock.elapsedRealtime()
+        com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(pkgToClose)
+        com.omarchy.launcher.compositor.WorkspaceSnapshotCache.evict(pkgToClose)
+        val updated = _openWorkspaces.value.map { item ->
+            if (item.number != workspaceNumber) {
+                item
+            } else if (closeBottom) {
+                item.copy(splitPackageName = null, splitLabel = null)
+            } else {
+                item.copy(
+                    packageName = bottomPkg,
+                    label = item.splitLabel ?: bottomPkg.substringAfterLast('.'),
+                    splitPackageName = null,
+                    splitLabel = null,
+                )
+            }
+        }
+        _openWorkspaces.value = updated
+        focusedTiledPackage = updated.find { it.number == workspaceNumber }?.packageName
+        persist()
+        OmarchyGestureService.invalidateWaybar()
+        Thread {
+            if (ShizukuTaskEngine.isReady()) {
+                ShizukuTaskEngine.removeTaskForPackage(appCtx, pkgToClose)
+            }
+        }.start()
+    }
+
+    /** Lifecycle-safe close from Waybar: if split, closes focused pane first; otherwise closes workspace. */
     fun closeWorkspaceFromWaybar(context: Context, packageName: String) {
         val appCtx = context.applicationContext
+        val ws = _openWorkspaces.value.find { it.packageName == packageName || it.splitPackageName == packageName }
+        if (ws != null && ws.splitPackageName != null && _activeAppPackage.value == null) {
+            val closeBottom = focusedTiledPackage == null || focusedTiledPackage == ws.splitPackageName
+            closeSplitPane(appCtx, ws.number, closeBottom = closeBottom)
+            return
+        }
         val wasThirdParty = _activeAppPackage.value == packageName
         com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(packageName)
+        ws?.splitPackageName?.let {
+            com.omarchy.launcher.compositor.HyprlandCompositorManager.releaseSession(it)
+        }
         closeWorkspace(packageName)
         Thread {
             if (ShizukuTaskEngine.isReady()) {

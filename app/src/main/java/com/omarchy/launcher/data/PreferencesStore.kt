@@ -39,6 +39,8 @@ data class LauncherPreferences(
     val weatherCities: List<WeatherCity> = WeatherRepository.DefaultCities,
     val activeWeatherCityId: String = WeatherRepository.DefaultCities.first().id,
     val customThemes: List<CustomThemeConfig> = emptyList(),
+    val appLaunchCounts: Map<String, Int> = emptyMap(),
+    val appLastUsed: Map<String, Long> = emptyMap(),
 )
 
 val DefaultWebApps = listOf(
@@ -63,6 +65,7 @@ class PreferencesStore(private val context: Context) {
         val SCRATCHPAD_NOTE = stringPreferencesKey("scratchpad_note")
         val FEED_SOURCES = stringPreferencesKey("feed_sources_v1")
         val HAS_CUSTOMIZED_FEEDS = booleanPreferencesKey("has_customized_feeds")
+        val APP_USAGE = stringPreferencesKey("app_usage_v1")
         val WEB_APPS = stringPreferencesKey("web_apps_v1")
         val HAS_CUSTOMIZED_WEB_APPS = booleanPreferencesKey("has_customized_web_apps")
         val WEATHER_CITIES = stringPreferencesKey("weather_cities_v1")
@@ -135,6 +138,20 @@ class PreferencesStore(private val context: Context) {
                 .orEmpty()
         }
 
+        val countsMap = mutableMapOf<String, Int>()
+        val lastUsedMap = mutableMapOf<String, Long>()
+        prefs[Keys.APP_USAGE]?.split("\n")?.forEach { line ->
+            val p = line.split("||", limit = 3)
+            if (p.size == 3) {
+                val cnt = p[1].toIntOrNull()
+                val ts = p[2].toLongOrNull()
+                if (cnt != null && ts != null && p[0].isNotBlank()) {
+                    countsMap[p[0]] = cnt
+                    lastUsedMap[p[0]] = ts
+                }
+            }
+        }
+
         LauncherPreferences(
             themeSlug = prefs[Keys.THEME_SLUG] ?: "tokyo-night",
             bgIndex = prefs[Keys.BG_INDEX] ?: 0,
@@ -156,7 +173,34 @@ class PreferencesStore(private val context: Context) {
                 ?.split("\n")
                 ?.mapNotNull { CustomThemeConfig.deserialize(it) }
                 .orEmpty(),
+            appLaunchCounts = countsMap,
+            appLastUsed = lastUsedMap,
         )
+    }
+
+    suspend fun recordAppLaunch(packageName: String) {
+        if (packageName.isBlank()) return
+        context.omarchyDataStore.edit { prefs ->
+            val counts = mutableMapOf<String, Int>()
+            val lastUsed = mutableMapOf<String, Long>()
+            prefs[Keys.APP_USAGE]?.split("\n")?.forEach { line ->
+                val p = line.split("||", limit = 3)
+                if (p.size == 3 && p[0].isNotBlank()) {
+                    val cnt = p[1].toIntOrNull() ?: return@forEach
+                    val ts = p[2].toLongOrNull() ?: return@forEach
+                    counts[p[0]] = cnt
+                    lastUsed[p[0]] = ts
+                }
+            }
+            counts[packageName] = (counts[packageName] ?: 0) + 1
+            lastUsed[packageName] = System.currentTimeMillis()
+            // Keep top 120 entries bounded so DataStore stays tiny
+            val serialized = counts.entries
+                .sortedByDescending { lastUsed[it.key] ?: 0L }
+                .take(120)
+                .joinToString("\n") { (pkg, cnt) -> "$pkg||$cnt||${lastUsed[pkg] ?: 0L}" }
+            prefs[Keys.APP_USAGE] = serialized
+        }
     }
 
     suspend fun saveCustomTheme(theme: CustomThemeConfig) {
