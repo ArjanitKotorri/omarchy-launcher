@@ -620,6 +620,8 @@ class OmarchyGestureService : AccessibilityService() {
         private var closeBtnPkg: String? = null
         private var notifStartX = 0f
         private var notifEndX = 0f
+        private var mediaStartX = -1f
+        private var mediaEndX = -1f
         private var weatherStartX = 0f
         private var clockStartX = 0f
         private var batteryStartX = 0f
@@ -654,6 +656,10 @@ class OmarchyGestureService : AccessibilityService() {
             }
             workspaceHitZones.firstOrNull { (rect, _) -> x >= rect.left && x <= rect.right }?.let { (_, wsNum) ->
                 WorkspaceSessionManager.switchToWorkspaceNumber(context, wsNum)
+                return
+            }
+            if (mediaStartX >= 0f && x in mediaStartX..mediaEndX) {
+                launchOmarchyOverlay(MainActivity.OVERLAY_MEDIA)
                 return
             }
             if (x in notifStartX..notifEndX) {
@@ -1063,10 +1069,28 @@ class OmarchyGestureService : AccessibilityService() {
                     bellRight += unreadTextPaint.measureText(badge) + dp(3f)
                 }
                 notifStartX = notchRightEdge - dp(2f)
-                notifEndX = maxOf(bellRight + dp(4f), weatherStartX)
+                notifEndX = bellRight + dp(4f)
+                mediaStartX = -1f
+                mediaEndX = -1f
+
+                // 5. Sleek MPRIS Media Note (`♫`) right beside the Bell whenever media is active!
+                val mediaSpaceLeft = weatherStartX - notifEndX
+                if (activeHasMedia && mediaSpaceLeft >= dp(18f)) {
+                    val notePaint = if (activeMediaIsPlaying) accentTextPaint else dimTextPaint
+                    val noteText = "♫"
+                    val noteW = notePaint.measureText(noteText)
+                    val noteX = notifEndX + ((mediaSpaceLeft - noteW) / 2f).coerceAtLeast(dp(3f))
+                    canvas.drawText(noteText, noteX, baseline, notePaint)
+                    mediaStartX = notifEndX + dp(1f)
+                    mediaEndX = weatherStartX
+                } else {
+                    notifEndX = maxOf(notifEndX, weatherStartX)
+                }
             } else {
                 notifStartX = -1f
                 notifEndX = -1f
+                mediaStartX = -1f
+                mediaEndX = -1f
             }
         }
     }
@@ -1440,6 +1464,12 @@ class OmarchyGestureService : AccessibilityService() {
         private var activeUnreadCount: Int = 0
 
         @Volatile
+        private var activeHasMedia: Boolean = false
+
+        @Volatile
+        private var activeMediaIsPlaying: Boolean = false
+
+        @Volatile
         private var activeWallpaperBitmap: Bitmap? = null
 
         @Volatile
@@ -1459,6 +1489,14 @@ class OmarchyGestureService : AccessibilityService() {
 
         fun updateUnreadCount(count: Int) {
             activeUnreadCount = count.coerceAtLeast(0)
+            instance?.let { svc ->
+                svc.handler.post { svc.persistentBarView?.invalidate() }
+            }
+        }
+
+        fun updateMediaState(hasMedia: Boolean, isPlaying: Boolean) {
+            activeHasMedia = hasMedia
+            activeMediaIsPlaying = isPlaying
             instance?.let { svc ->
                 svc.handler.post { svc.persistentBarView?.invalidate() }
             }

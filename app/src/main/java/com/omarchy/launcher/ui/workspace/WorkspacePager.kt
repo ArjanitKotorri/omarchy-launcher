@@ -86,6 +86,9 @@ fun WorkspacePager(
     onTogglePin: (String) -> Unit,
     onOpenCalendar: () -> Unit,
     onToggleWidgets: () -> Unit,
+    onMediaPlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onOpenMedia: () -> Unit = {},
     onAddFeedUrl: (String) -> Unit,
     onRemoveFeedSource: (String) -> Unit,
     onRefreshFeeds: () -> Unit,
@@ -145,6 +148,9 @@ fun WorkspacePager(
                 wallpaper = wallpaper,
                 onOpenCalendar = onOpenCalendar,
                 onToggleWidgets = onToggleWidgets,
+                onMediaPlayPause = onMediaPlayPause,
+                onMediaNext = onMediaNext,
+                onOpenMedia = onOpenMedia,
             )
             else -> {
                 val dynWs = state.dynamicWorkspaces.getOrNull(page - 2)
@@ -262,6 +268,9 @@ private fun CleanDesktopWorkspace(
     wallpaper: ImageBitmap?,
     onOpenCalendar: () -> Unit,
     onToggleWidgets: () -> Unit,
+    onMediaPlayPause: () -> Unit = {},
+    onMediaNext: () -> Unit = {},
+    onOpenMedia: () -> Unit = {},
 ) {
     val c = LocalOmarchyColors.current
     val textShadow = Shadow(
@@ -316,6 +325,13 @@ private fun CleanDesktopWorkspace(
                     color = c.accent,
                 )
             }
+            Spacer(Modifier.height(14.dp))
+            com.omarchy.launcher.ui.media.HomeMediaPill(
+                nowPlaying = state.nowPlaying,
+                onPlayPause = onMediaPlayPause,
+                onNext = onMediaNext,
+                onOpenOverlay = onOpenMedia,
+            )
         }
 
         // Clean breathing wallpaper — Widgets trigger is now integrated cleanly into the Omarchy Command Dock!

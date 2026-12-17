@@ -73,6 +73,7 @@ data class LauncherUiState(
     val isThemeCreatorOpen: Boolean = false,
     val isCommunityThemesOpen: Boolean = false,
     val isFocusSearchOpen: Boolean = false,
+    val isMediaOpen: Boolean = false,
     val communityThemes: List<CommunityThemeEntry> = emptyList(),
     val isLoadingCommunityThemes: Boolean = false,
     val installingThemeSlug: String? = null,
@@ -1023,9 +1024,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         showToast("notifications cleared")
     }
 
+    fun openMedia() {
+        OmarchyNotificationService.refreshMedia()
+        _uiState.update {
+            it.copy(
+                isMediaOpen = true,
+                isWalkerOpen = false,
+                isMenuOpen = false,
+                isWidgetsOpen = false,
+                isCalendarOpen = false,
+                isDockEditorOpen = false,
+                isSwitcherOpen = false,
+                isWeatherOpen = false,
+                isNotificationsOpen = false,
+                isThemeCreatorOpen = false,
+                isCommunityThemesOpen = false,
+                isFocusSearchOpen = false,
+            )
+        }
+    }
+
     fun mediaPlayPause() = OmarchyNotificationService.mediaPlayPause()
     fun mediaNext() = OmarchyNotificationService.mediaNext()
     fun mediaPrev() = OmarchyNotificationService.mediaPrev()
+    fun mediaSeekTo(positionMs: Long) = OmarchyNotificationService.mediaSeekTo(positionMs)
+    fun openMediaSourceApp() = OmarchyNotificationService.openMediaApp(appContext)
 
     fun openThemeCreator() {
         _uiState.update {
@@ -1176,6 +1199,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isThemeCreatorOpen = false,
                 isCommunityThemesOpen = false,
                 isFocusSearchOpen = false,
+                isMediaOpen = false,
                 weatherSearchResults = emptyList(),
                 searchQuery = "",
             )

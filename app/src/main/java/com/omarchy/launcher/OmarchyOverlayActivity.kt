@@ -106,7 +106,8 @@ class OmarchyOverlayActivity : ComponentActivity() {
                 state.isSwitcherOpen ||
                 state.isDockEditorOpen ||
                 state.isThemeCreatorOpen ||
-                state.isCommunityThemesOpen
+                state.isCommunityThemesOpen ||
+                state.isMediaOpen
 
             LaunchedEffect(anyOpen) {
                 if (visible && !anyOpen && !isClosing) {
@@ -115,8 +116,23 @@ class OmarchyOverlayActivity : ComponentActivity() {
             }
 
             OmarchyTheme(palette = state.activePalette) {
-                OmarchyOverlayMotion(visible = visible && anyOpen) {
+                OmarchyOverlayMotion(
+                    visible = visible && anyOpen,
+                    onDismiss = dismissAndClose,
+                ) {
                     when {
+                        state.isMediaOpen -> com.omarchy.launcher.ui.media.MediaPlayerOverlay(
+                            nowPlaying = state.nowPlaying,
+                            onPlayPause = viewModel::mediaPlayPause,
+                            onPrev = viewModel::mediaPrev,
+                            onNext = viewModel::mediaNext,
+                            onSeekTo = viewModel::mediaSeekTo,
+                            onOpenSourceApp = {
+                                viewModel.openMediaSourceApp()
+                                finishCleanly()
+                            },
+                            onDismiss = dismissAndClose,
+                        )
                         state.isWidgetsOpen -> WidgetsDrawer(
                             state = state,
                             onScratchpadChange = viewModel::updateScratchpad,
@@ -371,6 +387,7 @@ class OmarchyOverlayActivity : ComponentActivity() {
             MainActivity.OVERLAY_WEATHER -> viewModel.openWeather()
             MainActivity.OVERLAY_CALENDAR -> viewModel.toggleCalendar()
             MainActivity.OVERLAY_NOTIFICATIONS -> viewModel.openNotifications()
+            MainActivity.OVERLAY_MEDIA -> viewModel.openMedia()
             MainActivity.OVERLAY_WIDGETS -> viewModel.toggleWidgets()
             else -> viewModel.openMenu()
         }

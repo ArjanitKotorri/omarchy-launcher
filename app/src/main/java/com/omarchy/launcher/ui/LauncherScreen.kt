@@ -162,7 +162,8 @@ fun LauncherScreen(
                             !state.isDockEditorOpen &&
                             !state.isThemeCreatorOpen &&
                             !state.isCommunityThemesOpen &&
-                            !state.isFocusSearchOpen
+                            !state.isFocusSearchOpen &&
+                            !state.isMediaOpen
                         // Only handle desktop vertical gestures on Home Desktop (page 1),
                         // so vertical scrolling on Feeds (N) never triggers Walker or Notifications!
                         if (noOverlay && workspacePagerState.currentPage == 1) {
@@ -267,6 +268,9 @@ fun LauncherScreen(
                 onTogglePin = viewModel::togglePin,
                 onOpenCalendar = viewModel::toggleCalendar,
                 onToggleWidgets = viewModel::toggleWidgets,
+                onMediaPlayPause = viewModel::mediaPlayPause,
+                onMediaNext = viewModel::mediaNext,
+                onOpenMedia = viewModel::openMedia,
                 onAddFeedUrl = viewModel::addFeedByUrl,
                 onRemoveFeedSource = viewModel::removeFeedSource,
                 onRefreshFeeds = viewModel::refreshFeeds,
@@ -577,7 +581,7 @@ fun LauncherScreen(
         }
 
         // Omarchy Super+Tab Live Workspace Overview (1-to-1 with Waybar)
-        OmarchyOverlayMotion(visible = state.isSwitcherOpen) {
+        OmarchyOverlayMotion(visible = state.isSwitcherOpen, onDismiss = viewModel::closeOverlays) {
             WindowSwitcherOverlay(
                 activeWorkspaceNumber = workspacePagerState.currentPage,
                 dynamicWorkspaces = state.dynamicWorkspaces,
@@ -602,7 +606,7 @@ fun LauncherScreen(
         }
 
         // Customize Dock Modal (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isDockEditorOpen) {
+        OmarchyOverlayMotion(visible = state.isDockEditorOpen, onDismiss = viewModel::closeOverlays) {
             DockEditorModal(
                 dockApps = dockApps,
                 allApps = state.apps.filterNot { it.packageName in state.preferences.hiddenPackages },
@@ -614,7 +618,7 @@ fun LauncherScreen(
         }
 
         // Omarchy Quattro Interactive Clock & Calendar Popup (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isCalendarOpen) {
+        OmarchyOverlayMotion(visible = state.isCalendarOpen, onDismiss = viewModel::closeOverlays) {
             ClockCalendarPopup(
                 onOpenWidgets = { viewModel.toggleWidgets() },
                 onOpenAlarms = viewModel::openAlarms,
@@ -624,7 +628,7 @@ fun LauncherScreen(
         }
 
         // Omarchy World Weather Panel (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isWeatherOpen) {
+        OmarchyOverlayMotion(visible = state.isWeatherOpen, onDismiss = viewModel::closeOverlays) {
             WeatherPanel(
                 weatherList = state.weatherList,
                 activeCityId = state.preferences.activeWeatherCityId,
@@ -641,7 +645,7 @@ fun LauncherScreen(
         }
 
         // Omarchy Notification Center Panel (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isNotificationsOpen) {
+        OmarchyOverlayMotion(visible = state.isNotificationsOpen, onDismiss = viewModel::closeOverlays) {
             NotificationsPanel(
                 notifications = state.notifications,
                 isServiceConnected = state.isNotificationServiceConnected,
@@ -653,8 +657,21 @@ fun LauncherScreen(
             )
         }
 
+        // Omarchy MPRIS Media Player Overlay (Unified Motion)
+        OmarchyOverlayMotion(visible = state.isMediaOpen, onDismiss = viewModel::closeOverlays) {
+            com.omarchy.launcher.ui.media.MediaPlayerOverlay(
+                nowPlaying = state.nowPlaying,
+                onPlayPause = viewModel::mediaPlayPause,
+                onPrev = viewModel::mediaPrev,
+                onNext = viewModel::mediaNext,
+                onSeekTo = viewModel::mediaSeekTo,
+                onOpenSourceApp = viewModel::openMediaSourceApp,
+                onDismiss = viewModel::closeOverlays,
+            )
+        }
+
         // Minimalist Hidden Widgets Drawer (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isWidgetsOpen) {
+        OmarchyOverlayMotion(visible = state.isWidgetsOpen, onDismiss = viewModel::closeOverlays) {
             WidgetsDrawer(
                 state = state,
                 onScratchpadChange = viewModel::updateScratchpad,
@@ -675,7 +692,7 @@ fun LauncherScreen(
         }
 
         // Walker Universal Search Palette (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isWalkerOpen) {
+        OmarchyOverlayMotion(visible = state.isWalkerOpen, onDismiss = viewModel::closeOverlays) {
             WalkerOverlay(
                 query = state.searchQuery,
                 results = state.walkerResults,
@@ -688,7 +705,7 @@ fun LauncherScreen(
         }
 
         // Hierarchical Sleek Omarchy Menu (Unified Motion)
-        OmarchyOverlayMotion(visible = state.isMenuOpen) {
+        OmarchyOverlayMotion(visible = state.isMenuOpen, onDismiss = viewModel::closeOverlays) {
             OmarchyMenu(
                 state = state,
                 onOpenWalker = { q -> viewModel.openWalker(q) },
@@ -745,7 +762,7 @@ fun LauncherScreen(
         }
 
         // Mobile-Friendly Custom Theme Studio (Pick Photos + Auto-Match Colors + 1-Tap Swatches)
-        OmarchyOverlayMotion(visible = state.isThemeCreatorOpen) {
+        OmarchyOverlayMotion(visible = state.isThemeCreatorOpen, onDismiss = viewModel::closeOverlays) {
             CustomThemeCreatorModal(
                 onSave = viewModel::saveCustomTheme,
                 onDismiss = viewModel::closeOverlays,
@@ -753,7 +770,7 @@ fun LauncherScreen(
         }
 
         // Omarchy Community Themes Explorer (omarchy.org/themes)
-        OmarchyOverlayMotion(visible = state.isCommunityThemesOpen) {
+        OmarchyOverlayMotion(visible = state.isCommunityThemesOpen, onDismiss = viewModel::closeOverlays) {
             CommunityThemesModal(
                 themes = state.communityThemes,
                 isLoading = state.isLoadingCommunityThemes,
@@ -767,7 +784,7 @@ fun LauncherScreen(
         }
 
         // Distraction-Free Focus Search (opens directly in Brave Browser)
-        OmarchyOverlayMotion(visible = state.isFocusSearchOpen) {
+        OmarchyOverlayMotion(visible = state.isFocusSearchOpen, onDismiss = viewModel::closeOverlays) {
             FocusSearchModal(
                 onSubmit = viewModel::submitFocusSearch,
                 onDismiss = viewModel::closeOverlays,
@@ -775,7 +792,7 @@ fun LauncherScreen(
         }
 
         // Plug-and-Play First-Run Setup Wizard (HyperOS-aware!)
-        OmarchyOverlayMotion(visible = state.showSetupWizard) {
+        OmarchyOverlayMotion(visible = state.showSetupWizard, onDismiss = viewModel::dismissSetupWizard) {
             OmarchySetupWizard(
                 isDefaultHome = state.isDefaultHomeApp,
                 isGestureServiceActive = state.isGestureServiceActive,

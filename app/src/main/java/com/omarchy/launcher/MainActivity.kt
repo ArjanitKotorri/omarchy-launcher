@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 override fun handleOnBackPressed() {
                     val s = viewModel.uiState.value
                     when {
-                        s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen || s.isFocusSearchOpen -> viewModel.closeOverlays()
+                        s.isWalkerOpen || s.isMenuOpen || s.isWidgetsOpen || s.isCalendarOpen || s.isDockEditorOpen || s.isSwitcherOpen || s.isWeatherOpen || s.isNotificationsOpen || s.isThemeCreatorOpen || s.isCommunityThemesOpen || s.isFocusSearchOpen || s.isMediaOpen -> viewModel.closeOverlays()
                         s.activeWorkspace >= 2 -> {
                             val dyn = s.dynamicWorkspaces.getOrNull(s.activeWorkspace - 2)
                             if (dyn != null && com.omarchy.launcher.compositor.HyprlandCompositorManager.injectBack(dyn.packageName)) {
@@ -213,6 +213,7 @@ class MainActivity : ComponentActivity() {
             OVERLAY_WEATHER -> viewModel.openWeather()
             OVERLAY_CALENDAR -> viewModel.toggleCalendar()
             OVERLAY_NOTIFICATIONS -> viewModel.openNotifications()
+            OVERLAY_MEDIA -> viewModel.openMedia()
             OVERLAY_SETUP -> viewModel.openSetupWizard()
         }
     }
@@ -263,6 +264,7 @@ class MainActivity : ComponentActivity() {
         const val OVERLAY_WEATHER = "weather"
         const val OVERLAY_CALENDAR = "calendar"
         const val OVERLAY_NOTIFICATIONS = "notifications"
+        const val OVERLAY_MEDIA = "media"
         const val OVERLAY_WIDGETS = "widgets"
         const val OVERLAY_SETUP = "setup"
     }
